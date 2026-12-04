@@ -1,2 +1,2 @@
 # Area-connect
-Okay, I think, I think, I think this is good now. This is very clean. This is nice. Let's go build it now. Give me the name and the description. Let me open the code space now. Let's start building and write the best code of this app. Write almost everything out. Almost everything out for the HTML, 
+A worldwide, location-based business marketplace for discovering, buying and selling products and services. Connect with nearby businesses, artisans, sellers and service providers through user-created geographical areas, business profiles, content discovery, messaging and sponsored advertising.
