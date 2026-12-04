@@ -1,0 +1,390 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#071321">
+  <title>Area Connect</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- TOP HEADER -->
+    <header class="topbar">
+      <button class="brand-mark" data-page="home" aria-label="Area Connect home">
+        <span class="brand-orb">A</span>
+        <span>Area Connect</span>
+      </button>
+
+      <div class="header-tools">
+        <button class="area-pill" id="areaSelector" aria-label="Choose browsing area">
+          ⌖ <span id="currentArea">Gwarinpa, Abuja</span>⌄
+        </button>
+
+        <button class="icon-button" id="notificationButton" aria-label="Notifications">
+          ♧<i id="notificationCount">3</i>
+        </button>
+      </div>
+    </header>
+
+    <main id="mainContent">
+
+      <!-- HOME PAGE -->
+      <section class="page active" id="homePage">
+
+        <div class="welcome-line">
+          <div>
+            <p class="eyebrow">DISCOVER BUSINESSES AROUND YOU</p>
+            <h1>
+              Show what you offer.<br>
+              <span>Find what you need.</span>
+            </h1>
+          </div>
+        </div>
+
+        <!-- ASK AREA SEARCH -->
+        <form class="search-bar" id="searchForm">
+          <span>⌕</span>
+          <input
+            id="searchInput"
+            type="search"
+            placeholder="Barber, beauty salon, hotel, plumber, carpenter..."
+            aria-label="Search businesses, products and services"
+          >
+          <button type="submit">Search</button>
+        </form>
+
+        <!-- PREMIUM SPONSORED -->
+        <section class="content-section premium-section">
+          <div class="section-heading">
+            <div>
+              <span class="section-kicker">EXTRA VISIBILITY</span>
+              <h2>Premium Sponsored</h2>
+            </div>
+            <span class="live-indicator">● Sponsored</span>
+          </div>
+
+          <div class="horizontal-viewport premium-viewport">
+            <div class="horizontal-track" id="adsTrack"></div>
+          </div>
+
+          <div class="carousel-footer">
+            <span id="adCounter">1 / 3</span>
+            <div class="dots" id="adsDots"></div>
+          </div>
+        </section>
+
+        <!-- EXPLORE -->
+        <section class="content-section explore-section">
+          <div class="section-heading">
+            <div>
+              <span class="section-kicker">FROM EVERYWHERE</span>
+              <h2>Explore</h2>
+            </div>
+            <span class="subtle-note">Swipe to discover</span>
+          </div>
+
+          <div class="horizontal-viewport explore-viewport">
+            <div class="horizontal-track explore-track" id="exploreTrack"></div>
+          </div>
+
+          <div class="carousel-footer">
+            <span>Discover more businesses</span>
+            <div class="dots" id="exploreDots"></div>
+          </div>
+        </section>
+
+        <!-- MY AREA -->
+        <section class="content-section my-area-section">
+          <div class="section-heading area-heading">
+            <div>
+              <span class="section-kicker">AROUND YOUR SELECTED AREA</span>
+              <h2>
+                My Area
+                <button class="text-button" id="areaDropdownButton" aria-label="Change area">⌄</button>
+              </h2>
+              <p class="area-subtitle" id="myAreaName">Gwarinpa, Abuja</p>
+            </div>
+            <span class="subtle-note">Swipe for local posts</span>
+          </div>
+
+          <div class="horizontal-viewport local-viewport">
+            <div class="horizontal-track local-track" id="localTrack"></div>
+          </div>
+
+          <div class="carousel-footer">
+            <span>Local businesses and services</span>
+            <div class="dots" id="localDots"></div>
+          </div>
+        </section>
+
+        <section class="bottom-spacer"></section>
+      </section>
+
+      <!-- ASK AREA / BUSINESS DIRECTORY -->
+      <section class="page" id="searchPage">
+        <div class="page-title">
+          <span class="section-kicker">ASK AREA</span>
+          <h1>Find a business or artisan</h1>
+          <p>Search demonstration listings by name, skill, product or service.</p>
+        </div>
+
+        <form class="search-bar page-search" id="directorySearchForm">
+          <span>⌕</span>
+          <input
+            id="directorySearchInput"
+            type="search"
+            placeholder="e.g. plumber, tailor, POP installer"
+          >
+          <button type="submit">Search</button>
+        </form>
+
+        <div class="filter-row" id="categoryFilters"></div>
+        <div class="results-summary" id="resultsSummary">
+          Browse available artisans and businesses
+        </div>
+        <div class="directory-list" id="directoryResults"></div>
+      </section>
+
+      <!-- MESSAGES -->
+      <section class="page" id="messagesPage">
+        <div class="page-title compact-title">
+          <span class="section-kicker">YOUR CONNECTIONS</span>
+          <h1>Messages</h1>
+        </div>
+
+        <div class="messaging-layout">
+          <aside class="conversation-panel">
+            <div class="panel-label">Recent conversations</div>
+            <div id="conversationList"></div>
+          </aside>
+
+          <section class="chat-panel" id="conversationView">
+            <div class="empty-chat">
+              <div class="empty-icon">✉</div>
+              <h2>Your conversations</h2>
+              <p>Select a business on the left to view the conversation.</p>
+            </div>
+          </section>
+        </div>
+      </section>
+
+      <!-- PROFILE -->
+      <section class="page" id="profilePage">
+
+        <div class="profile-page-head">
+          <div>
+            <span class="section-kicker">YOUR BUSINESS SPACE</span>
+            <h1 id="profileName">Your Profile</h1>
+            <p id="profileLocation">Gwarinpa, Abuja · Demonstration account</p>
+          </div>
+
+          <button
+            class="menu-button"
+            id="profileMenuButton"
+            aria-label="Open profile settings and management"
+            aria-expanded="false"
+          >☰</button>
+        </div>
+
+        <!-- PROFILE PICTURE AND STATISTICS -->
+        <div class="profile-summary">
+
+          <div class="profile-avatar-wrap">
+            <button
+              type="button"
+              class="profile-avatar"
+              id="profileAvatarButton"
+              aria-label="Upload or change profile picture"
+            >
+              <img id="profileAvatarImage" alt="Your profile picture" hidden>
+              <span id="profileAvatarInitials">AC</span>
+            </button>
+
+            <input
+              type="file"
+              id="profilePictureInput"
+              accept="image/*"
+              hidden
+            >
+
+            <button
+              type="button"
+              class="avatar-edit-button"
+              id="changeProfilePictureButton"
+              aria-label="Change profile picture"
+            >＋</button>
+          </div>
+
+          <div class="profile-stats">
+            <div>
+              <strong id="profilePostCount">8</strong>
+              <span>Posts</span>
+            </div>
+            <div>
+              <strong id="profileViewCount">126</strong>
+              <span>Views</span>
+            </div>
+            <div>
+              <strong id="profileEnquiryCount">34</strong>
+              <span>Enquiries</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PROFILE POSTING CONTROLS -->
+        <div class="profile-intro">
+          <div>
+            <h2>Business content</h2>
+            <p>Your posts, products, services and business videos.</p>
+          </div>
+
+          <button
+            type="button"
+            class="primary-button"
+            id="createPostButton"
+          >
+            ＋ Post
+          </button>
+        </div>
+
+        <!-- PROFILE GALLERY -->
+        <div class="profile-gallery">
+
+          <aside class="gallery-rail">
+            <div class="rail-heading">
+              Your posts
+              <span id="galleryCount">8</span>
+            </div>
+
+            <div id="galleryThumbnails"></div>
+          </aside>
+
+          <section class="gallery-stage" id="galleryViewer">
+            <div class="gallery-empty">Select a post to preview it</div>
+          </section>
+
+        </div>
+      </section>
+
+      <!-- NOTIFICATIONS -->
+      <section class="page" id="notificationsPage">
+        <div class="page-title">
+          <span class="section-kicker">UPDATES</span>
+          <h1>Notifications</h1>
+        </div>
+
+        <div class="notification-list" id="notificationList"></div>
+      </section>
+
+      <!-- AREA SELECTOR -->
+      <section class="page" id="areaPage">
+        <div class="page-title">
+          <span class="section-kicker">YOUR BROWSING AREA</span>
+          <h1>Choose an area</h1>
+          <p>
+            Changing this changes the posts shown in My Area.
+            It does not change a business's registered location.
+          </p>
+        </div>
+
+        <input
+          class="plain-input"
+          id="areaSearch"
+          placeholder="Search area or city"
+        >
+
+        <div class="directory-list" id="areaChoices"></div>
+
+        <button class="secondary-button" id="createAreaButton">
+          ＋ Create a new area
+        </button>
+      </section>
+
+    </main>
+
+    <!-- BOTTOM NAVIGATION -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+
+      <button class="nav-item selected" data-page="home">
+        <span>⌂</span>
+        <small>Home</small>
+      </button>
+
+      <button class="nav-item" data-page="messages">
+        <span>✉</span>
+        <small>Messages</small>
+      </button>
+
+      <button class="nav-item" data-page="profile">
+        <span class="nav-avatar" id="bottomNavAvatar">
+          <img id="bottomNavAvatarImage" alt="" hidden>
+          <span id="bottomNavAvatarInitials">AC</span>
+        </span>
+        <small>Profile</small>
+      </button>
+
+    </nav>
+  </div>
+
+  <!-- PROFILE MANAGEMENT MENU -->
+  <div class="floating-menu hidden" id="profileMenu">
+
+    <button data-profile-action="content">
+      ▣ <span>My content</span>
+    </button>
+
+    <button data-profile-action="post">
+      ＋ <span>Create a post</span>
+    </button>
+
+    <button data-profile-action="edit">
+      ✎ <span>Edit business profile</span>
+    </button>
+
+    <button data-profile-action="picture">
+      ◉ <span>Profile picture</span>
+    </button>
+
+    <button data-profile-action="visibility">
+      ◉ <span>Privacy &amp; visitor visibility</span>
+    </button>
+
+    <button data-profile-action="findgo">
+      ⌖ <span>Find &amp; Go location</span>
+    </button>
+
+    <button data-profile-action="contact">
+      ☎ <span>Contact preferences</span>
+    </button>
+
+    <button data-profile-action="categories">
+      ▤ <span>Business categories</span>
+    </button>
+
+    <button data-profile-action="settings">
+      ⚙ <span>Settings</span>
+    </button>
+
+    <button data-profile-action="help">
+      ? <span>Help &amp; support</span>
+    </button>
+
+  </div>
+
+  <!-- MODAL -->
+  <div class="modal-overlay hidden" id="modalOverlay">
+    <div class="modal-card">
+      <button class="modal-close" id="modalClose" aria-label="Close">×</button>
+      <div id="modalBody"></div>
+    </div>
+  </div>
+
+  <!-- NOTIFICATION TOAST -->
+  <div class="toast" id="toastMessage"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
