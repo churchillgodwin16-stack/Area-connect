@@ -1,85 +1,66 @@
+
 /*
-AREA CONNECT — TARGETED PROFILE / VIDEO / BILLBOARD FIX
-Load this file AFTER script.js.
+AREA CONNECT — FINAL VIDEO PREVIEW AND VISITOR MENU FIX
+Load after script.js
 */
 (function () {
   "use strict";
 
-  // 1. Real video previews in the profile gallery
-  if (typeof renderGalleryThumbnails === "function") {
-    const originalImageCard = typeof imageCard === "function" ? imageCard : null;
+  // VIDEO GALLERY: use the same short preview behavior as the billboards.
+  const originalGalleryRenderer = renderGalleryThumbnails;
 
-    renderGalleryThumbnails = function (posts) {
-      const gallery = document.getElementById("galleryThumbnails");
-      if (!gallery || !Array.isArray(posts)) return;
+  renderGalleryThumbnails = function (posts) {
+    const gallery = document.getElementById("galleryThumbnails");
+    if (!gallery || !Array.isArray(posts)) return;
 
-      gallery.innerHTML = posts.map((post, index) => {
-        const title = typeof esc === "function" ? esc(post.title || "") : String(post.title || "");
-        let media = "";
+    gallery.innerHTML = posts.map((post, index) => {
+      const media = post.video
+        ? `
+          <video
+            src="${esc(post.image || "")}"
+            ${post.thumbnail ? `poster="${esc(post.thumbnail)}"` : ""}
+            muted
+            playsinline
+            preload="metadata"
+            data-ac-preview
+          ></video>
+          <span class="ac-video-label">▶</span>
+        `
+        : imageCard(post.image, post.title);
 
-        if (post.video && post.image) {
-          const src = typeof esc === "function" ? esc(post.image) : post.image;
-          const poster = post.thumbnail
-            ? ` poster="${typeof esc === "function" ? esc(post.thumbnail) : post.thumbnail}"`
-            : "";
-          media = `
-            <video class="ac-small-video-preview"
-              src="${src}"${poster}
-              muted autoplay loop playsinline preload="auto"
-              aria-label="${title || "Video preview"}"></video>
-            <span class="ac-video-label">▶</span>
-          `;
-        } else if (originalImageCard) {
-          media = originalImageCard(post.image, post.title);
-        } else {
-          const src = typeof esc === "function" ? esc(post.image || "") : (post.image || "");
-          media = `<img src="${src}" alt="${title}" loading="lazy">`;
-        }
+      return `
+        <div class="gallery-thumbnail ${index === selectedProfilePost ? "active" : ""}"
+          data-profile-post="${index}"
+          role="button"
+          tabindex="0">
+          ${media}
+          <span>${esc(post.title || "")}</span>
+        </div>
+      `;
+    }).join("");
 
-        return `
-          <div class="gallery-thumbnail ${index === selectedProfilePost ? "active" : ""}"
-            data-profile-post="${index}" role="button" tabindex="0">
-            ${media}
-            <span>${title}</span>
-          </div>
-        `;
-      }).join("");
+    // Uses the existing billboard preview system:
+    // play briefly, pause, and reset. No continuous autoplay.
+    requestAnimationFrame(() => {
+      if (typeof acStartVisibleVideoPreviews === "function") {
+        acStartVisibleVideoPreviews();
+      }
+    });
+  };
 
-      gallery.querySelectorAll("video.ac-small-video-preview").forEach(video => {
-        video.muted = true;
-        video.defaultMuted = true;
-        video.autoplay = true;
-        video.loop = true;
-        video.playsInline = true;
-        video.play().catch(() => {});
-      });
-    };
-  }
-
-  function restartGalleryVideoPreviews() {
-    const page = document.getElementById("profilePage");
-    if (!page || !page.classList.contains("active")) return;
-
-    page.querySelectorAll("#galleryThumbnails video.ac-small-video-preview")
-      .forEach(video => {
-        video.muted = true;
-        video.play().catch(() => {});
-      });
-  }
-
-  // 2. Hide owner controls only on a visitor's Business Space page
-  function applyBusinessSpaceVisitorPrivacy() {
+  // VISITOR PRIVACY: hide the owner's management controls
+  // only while another person's Business Space is displayed.
+  function applyVisitorPrivacy() {
     const page = document.getElementById("profilePage");
     if (!page) return;
 
-    const isVisitor = page.classList.contains("active") &&
-      typeof viewingPublicProfile !== "undefined" &&
-      !!viewingPublicProfile &&
+    const isVisitor =
+      page.classList.contains("active") &&
       typeof activeProfileOwner !== "undefined" &&
       typeof myBusiness !== "undefined" &&
       activeProfileOwner !== myBusiness;
 
-    [
+    const ownerControls = [
       "#profileMenuButton",
       "#createPostButton",
       "#changeProfilePictureButton",
@@ -87,99 +68,159 @@ Load this file AFTER script.js.
       "#profileAvatarButton",
       ".avatar-edit-button",
       ".profile-intro .primary-button"
-    ].forEach(selector => {
+    ];
+
+    ownerControls.forEach(selector => {
       page.querySelectorAll(selector).forEach(element => {
         element.hidden = isVisitor;
+
         if (isVisitor) {
           element.style.setProperty("display", "none", "important");
-          element.setAttribute("aria-hidden", "true");
         } else {
           element.style.removeProperty("display");
-          element.removeAttribute("aria-hidden");
         }
       });
     });
 
-    const floatingMenu = document.getElementById("profileMenu");
-    if (floatingMenu) {
-      if (isVisitor) {
-        floatingMenu.classList.add("hidden");
-        floatingMenu.hidden = true;
-        floatingMenu.style.setProperty("display", "none", "important");
-      } else {
-        floatingMenu.hidden = false;
-        floatingMenu.style.removeProperty("display");
-      }
+    // The floating settings menu is outside profilePage.
+    const menu = document.getElementById("profileMenu");
+
+    if (menu && isVisitor) {
+      menu.hidden = true;
+      menu.classList.add("hidden");
+      menu.style.setProperty("display", "none", "important");
+    } else if (menu) {
+      menu.hidden = false;
+      menu.style.removeProperty("display");
+      // Keep its normal hidden class until the owner opens it.
     }
   }
 
-  if (typeof renderProfile === "function") {
-    const originalRenderProfile = renderProfile;
-    renderProfile = function () {
-      const result = originalRenderProfile.apply(this, arguments);
-      requestAnimationFrame(() => {
-        applyBusinessSpaceVisitorPrivacy();
-        restartGalleryVideoPreviews();
-      });
-      return result;
-    };
-  }
+  // Apply privacy after every profile render.
+  const originalRenderProfile = renderProfile;
 
-  document.addEventListener("click", () => {
+  renderProfile = function (...args) {
+    const result = originalRenderProfile.apply(this, args);
+
     requestAnimationFrame(() => {
-      applyBusinessSpaceVisitorPrivacy();
-      restartGalleryVideoPreviews();
+      applyVisitorPrivacy();
+
+      if (typeof acStartVisibleVideoPreviews === "function") {
+        acStartVisibleVideoPreviews();
+      }
     });
+
+    return result;
+  };
+
+  // Returning to your own Profile through the bottom navigation
+  // must restore your owner controls.
+  document.addEventListener("click", event => {
+    const ownProfileButton = event.target.closest(
+      '.nav-item[data-page="profile"]'
+    );
+
+    if (ownProfileButton) {
+      viewingPublicProfile = false;
+      activeProfileOwner = myBusiness;
+    }
+
+    requestAnimationFrame(applyVisitorPrivacy);
   }, true);
 
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) {
-      applyBusinessSpaceVisitorPrivacy();
-      restartGalleryVideoPreviews();
-    }
-  });
+  // Recheck if profile content changes.
+  const profilePage = document.getElementById("profilePage");
 
-  // 3. Hide countdown text without stopping billboard rotation
-  const style = document.createElement("style");
-  style.textContent = `
-    #acAdCountdown {
-      display: none !important;
-      visibility: hidden !important;
-    }
+  if (profilePage) {
+    new MutationObserver(() => {
+      applyVisitorPrivacy();
+    }).observe(profilePage, {
+      childList: true,
+      subtree: true
+    });
+  }
 
-    #galleryThumbnails .gallery-thumbnail {
-      position: relative;
-      overflow: hidden;
-    }
+  // Keep gallery videos on the short-preview system after refreshes.
+  const gallery = document.getElementById("galleryThumbnails");
 
-    #galleryThumbnails .gallery-thumbnail video,
-    #galleryThumbnails .gallery-thumbnail img {
-      display: block;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
+  if (gallery) {
+    new MutationObserver(() => {
+      requestAnimationFrame(() => {
+        if (typeof acStartVisibleVideoPreviews === "function") {
+          acStartVisibleVideoPreviews();
+        }
+      });
+    }).observe(gallery, {
+      childList: true
+    });
+  }
 
-    #galleryThumbnails .gallery-thumbnail .ac-video-label {
-      position: absolute;
-      right: 5px;
-      bottom: 5px;
-      z-index: 2;
-      padding: 2px 5px;
-      border-radius: 10px;
-      background: rgba(0, 0, 0, .68);
-      color: #fff;
-      font-size: 10px;
-      pointer-events: none;
-    }
-
-    #profilePage #profileMenuButton[hidden],
-    #profileMenu[hidden] {
-      display: none !important;
-    }
-  `;
-  document.head.appendChild(style);
-
-  applyBusinessSpaceVisitorPrivacy();
-  restartGalleryVideoPreviews();
+  applyVisitorPrivacy();
 })();
+
+/* FINAL FIX: OWNER-ONLY PROFILE MENU + WHITE GALLERY TITLES */
+
+function acEnforceProfileOwnerOnlyMenu() {
+  const profile = document.getElementById("profilePage");
+  const menuButton = document.getElementById("profileMenuButton");
+  const menu = document.getElementById("profileMenu");
+
+  if (!profile || !menuButton) return;
+
+  const isVisitor =
+    typeof activeProfileOwner !== "undefined" &&
+    typeof myBusiness !== "undefined" &&
+    activeProfileOwner !== myBusiness;
+
+  // Hide the three-line button and its settings menu from visitors.
+  menuButton.hidden = isVisitor;
+  menuButton.style.setProperty(
+    "display",
+    isVisitor ? "none" : "",
+    "important"
+  );
+
+  if (menu) {
+    if (isVisitor) {
+      menu.hidden = true;
+      menu.classList.add("hidden");
+      menu.style.setProperty("display", "none", "important");
+    } else {
+      menu.hidden = false;
+      menu.style.removeProperty("display");
+    }
+  }
+}
+
+// Run after the profile is rendered.
+const acPreviousProfileRender = renderProfile;
+
+renderProfile = function (...args) {
+  const result = acPreviousProfileRender.apply(this, args);
+  requestAnimationFrame(acEnforceProfileOwnerOnlyMenu);
+  return result;
+};
+
+// Recheck whenever the visitor opens or changes a page.
+document.addEventListener("click", () => {
+  requestAnimationFrame(acEnforceProfileOwnerOnlyMenu);
+}, true);
+
+// Keep gallery titles bright and readable.
+const acFinalProfileStyles = document.createElement("style");
+
+acFinalProfileStyles.textContent = `
+  #galleryThumbnails .gallery-thumbnail > span:last-child {
+    color: #ffffff !important;
+    font-weight: 700 !important;
+    text-shadow: 0 1px 4px #000000 !important;
+  }
+
+  #profilePage #profileMenuButton[hidden] {
+    display: none !important;
+  }
+`;
+
+document.head.appendChild(acFinalProfileStyles);
+
+acEnforceProfileOwnerOnlyMenu();
