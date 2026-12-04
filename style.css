@@ -1723,3 +1723,13 @@ button {
 #acAdCountdown {
   display: none !important;
 }
+
+/* AREA CONNECT — CHAMPAGNE GOLD BUSINESS NAME FINISH */
+
+#profileName,
+.ad-copy h3,
+.post-card h3,
+.local-post h3 {
+  color: #F2D58A !important;
+  text-shadow: 0 1px 5px rgba(242, 213, 138, 0.22) !important;
+}
