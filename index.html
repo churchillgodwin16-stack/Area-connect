@@ -8,6 +8,7 @@
   <title>Area Connect</title>
   <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
   <div class="app-shell">
 
@@ -385,7 +386,16 @@
   <!-- NOTIFICATION TOAST -->
   <div class="toast" id="toastMessage"></div>
 
+  <!-- EXISTING APPLICATION SCRIPTS -->
   <script src="script.js"></script>
-<script src="area-connect-targeted-fixes.js"></script>
+  <script src="area-connect-targeted-fixes.js"></script>
+
+  <!-- AREA CONNECT AUTHENTICATION -->
+  <script
+  type="module"
+  src="./auth.js"
+  onerror="alert('Area Connect could not load auth.js. Check the module or internet connection.')"
+></script> 
+
 </body>
 </html>
