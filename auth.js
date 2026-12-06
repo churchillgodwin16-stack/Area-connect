@@ -552,12 +552,14 @@ supabase.auth.getSession()
   .catch(error => {
     $("ac-status").textContent =
       "Authentication could not start: " +
-      (error?.message || "Please reload and try again.");
+      (error?.message || "Please try again.");
   });
 
+// Only respond to a real sign-out.
+// INITIAL_SESSION without a session must not skip the welcome screen.
 supabase.auth.onAuthStateChange((event, session) => {
 
-  if (event === "SIGNED_OUT" || !session) {
+  if (event === "SIGNED_OUT") {
 
     document.documentElement.classList.add(
       "ac-auth-pending"
