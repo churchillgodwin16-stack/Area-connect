@@ -425,8 +425,11 @@ async function loadProfile(user) {
   } : detailsFromMetadata(user);
   window.areaConnectCurrentUser = user;
   window.areaConnectCurrentProfile = currentProfile;
-  renderMyProfile();
-  return currentProfile;
+renderMyProfile();
+
+window.dispatchEvent(new CustomEvent("areaConnectProfileReady"));
+
+return currentProfile;
 }
 
 function profileLocation(p) {
