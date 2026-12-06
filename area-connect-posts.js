@@ -15,6 +15,7 @@
 
   const state = {
     rows: [],
+    areas: [],
     user: null,
     profile: null,
     selectedArea: "",
@@ -862,63 +863,151 @@
     recordInterest(post);
   }
 
+  function areaLabel(area) {
+    return [
+      area.area_name,
+      area.town_city,
+      area.district_lga,
+      area.state_region,
+      area.country
+    ].filter(Boolean).join(", ");
+  }
+
   function renderAreaSearchResults(query) {
     const list = $("areaChoices");
     if (!list) return;
 
-    const presets = [
-      "Gwarinpa, Abuja",
-      "Wuse 2, Abuja",
-      "Kubwa, Abuja",
-      "Jabi, Abuja",
-      "Maitama, Abuja",
-      "Utako, Abuja",
-      "Lugbe, Abuja"
-    ];
-
     const search = normalize(query);
-    const matches = presets.filter(area =>
-      !search || normalize(area).includes(search)
-    );
+    const matches = (state.areas || []).filter(area => {
+      const label = normalize(areaLabel(area));
+      return !search || label.includes(search);
+    });
 
-    const exactExists = matches.some(area => normalize(area) === search);
-
-    let html = matches.map(area => `
-      <article
-        class="result-item"
-        data-ac-area-choice="${esc(area)}"
-        role="button"
-        tabindex="0"
-      >
-        <div class="result-details">
-          <strong>${esc(area)}</strong>
-          <p>Select this browsing area</p>
-        </div>
-      </article>
-    `).join("");
-
-    // Any typed location can be selected, even when it is not in the demo list.
-    if (query.trim() && !exactExists) {
-      html += `
+    const html = matches.map(area => {
+      const label = areaLabel(area);
+      return `
         <article
-          class="result-item ac-custom-area-result"
-          data-ac-area-choice="${esc(query.trim())}"
+          class="result-item"
+          data-ac-area-choice="${esc(label)}"
           role="button"
           tabindex="0"
         >
           <div class="result-details">
-            <strong>Search posts in “${esc(query.trim())}”</strong>
-            <p>Use this area for your My Area feed</p>
+            <strong>${esc(label)}</strong>
+            <p>Registered Area Connect area</p>
           </div>
         </article>
       `;
-    }
+    }).join("");
 
     list.innerHTML = html || `
-      <p class="ac-no-area-results">
-        No preset area found. You can still search for “${esc(query)}”.
-      </p>
+      <div class="ac-no-area-results">
+        <p>This area doesn't exist yet.</p>
+        <button class="primary-button" id="acOfferCreateArea" type="button">
+          Create this area?
+        </button>
+      </div>
     `;
+
+    const createButton = $("acOfferCreateArea");
+    if (createButton) {
+      createButton.addEventListener("click", () => openCreateArea(query));
+    }
+  }
+
+  function openCreateArea(initialName = "") {
+    const body = $("modalBody");
+    const overlay = $("modalOverlay");
+    if (!body || !overlay) return;
+
+    body.innerHTML = `
+      <h2>Create a new area</h2>
+      <p>This creates a shared browsing area. It does not change your registered profile location.</p>
+
+      <label for="acAreaCountry">Country</label>
+      <input id="acAreaCountry" required placeholder="Country">
+
+      <label for="acAreaState">State or region</label>
+      <input id="acAreaState" required placeholder="State or region">
+
+      <label for="acAreaDistrict">District or LGA</label>
+      <input id="acAreaDistrict" required placeholder="District or local government area">
+
+      <label for="acAreaTown">Town or city</label>
+      <input id="acAreaTown" required placeholder="Town or city">
+
+      <label for="acAreaName">Area name</label>
+      <input id="acAreaName" required placeholder="Neighborhood or area name" value="${esc(initialName)}">
+
+      <button class="primary-button" id="acSaveNewArea" type="button">Save area</button>
+      <p id="acAreaCreateStatus" role="status"></p>
+    `;
+
+    overlay.classList.remove("hidden");
+
+    $("acSaveNewArea").addEventListener("click", async () => {
+      const button = $("acSaveNewArea");
+      const status = $("acAreaCreateStatus");
+      const country = $("acAreaCountry").value.trim();
+      const stateRegion = $("acAreaState").value.trim();
+      const district = $("acAreaDistrict").value.trim();
+      const town = $("acAreaTown").value.trim();
+      const name = $("acAreaName").value.trim();
+
+      if (!country || !stateRegion || !district || !town || !name) {
+        status.textContent = "Please complete every location field.";
+        return;
+      }
+      if (!state.user || !window.areaConnectSupabase) {
+        status.textContent = "Please sign in before creating an area.";
+        return;
+      }
+
+      const normalizedName = normalize(
+        [name, town, district, stateRegion, country].join(" ")
+      );
+      button.disabled = true;
+      status.textContent = "Saving your area…";
+
+      try {
+        const result = await window.areaConnectSupabase
+          .from("areas")
+          .insert({
+            area_name: name,
+            town_city: town,
+            district_lga: district,
+            state_region: stateRegion,
+            country,
+            normalized_name: normalizedName,
+            created_by: state.user.id
+          })
+          .select()
+          .single();
+
+        if (result.error) {
+          if (result.error.code === "23505") {
+            throw new Error("This area has already been created. Search for it and select it.");
+          }
+          throw result.error;
+        }
+
+        state.areas.push(result.data);
+        saveSelectedArea(areaLabel(result.data));
+        renderFeed("local");
+        overlay.classList.add("hidden");
+        if (typeof window.toast === "function") {
+          window.toast("Your new browsing area has been created.");
+        }
+        document.querySelectorAll(".page").forEach(page => page.classList.remove("active"));
+        $("homePage")?.classList.add("active");
+        document.querySelectorAll(".nav-item").forEach(item => item.classList.remove("selected"));
+        document.querySelector('.nav-item[data-page="home"]')?.classList.add("selected");
+      } catch (error) {
+        console.error("Area creation failed:", error);
+        status.textContent = error.message || "The area could not be saved.";
+        button.disabled = false;
+      }
+    });
   }
 
   function addAreaSearchButton() {
@@ -1006,15 +1095,16 @@
 
       saveSelectedArea(state.selectedArea);
 
-      const result = await supabase
-        .from("posts")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(300);
+      const [result, areaResult] = await Promise.all([
+        supabase.from("posts").select("*").order("created_at", { ascending: false }).limit(300),
+        supabase.from("areas").select("*").order("area_name", { ascending: true })
+      ]);
 
       if (result.error) throw result.error;
+      if (areaResult.error) throw areaResult.error;
 
       state.rows = result.data || [];
+      state.areas = areaResult.data || [];
 
       renderProfileGallery();
       renderFeeds();
