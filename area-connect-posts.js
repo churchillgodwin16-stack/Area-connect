@@ -884,6 +884,11 @@
       return !search || label.includes(search);
     });
 
+    if (!search) {
+      list.innerHTML = '<p class="ac-no-area-results">Search for a registered area by name, town, district, state or country.</p>';
+      return;
+    }
+
     const html = matches.map(area => {
       const label = areaLabel(area);
       return `
