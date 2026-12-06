@@ -31,3 +31,32 @@ grant insert on public.areas to authenticated;
 
 create index if not exists areas_location_search_idx
   on public.areas (country, state_region, district_lga, town_city);
+
+-- Preserve existing complete profile locations as selectable areas.
+insert into public.areas (
+  area_name,
+  town_city,
+  district_lga,
+  state_region,
+  country,
+  normalized_name
+)
+select
+  p.area_name,
+  p.town_city,
+  p.district_lga,
+  p.state_region,
+  p.country,
+  lower(regexp_replace(
+    concat_ws(' ', p.area_name, p.town_city, p.district_lga, p.state_region, p.country),
+    '[^a-zA-Z0-9]+',
+    ' ',
+    'g'
+  ))
+from public.profiles p
+where coalesce(trim(p.area_name), '') <> ''
+  and coalesce(trim(p.town_city), '') <> ''
+  and coalesce(trim(p.district_lga), '') <> ''
+  and coalesce(trim(p.state_region), '') <> ''
+  and coalesce(trim(p.country), '') <> ''
+on conflict (normalized_name) do nothing;
