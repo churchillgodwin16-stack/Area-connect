@@ -457,15 +457,9 @@ function renderMyProfile() {
   if (profileInitials) profileInitials.textContent = initials || "AC";
   if (bottomInitials) bottomInitials.textContent = initials || "AC";
 
-  ["profilePostCount","profileViewCount","profileEnquiryCount","galleryCount"].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.textContent = "0";
-  });
-
-  const rail = document.getElementById("galleryThumbnails");
-  const viewer = document.getElementById("galleryViewer");
-  if (rail) rail.innerHTML = '<p>No posts available yet. Create your first post when you are ready.</p>';
-  if (viewer) viewer.innerHTML = '<div class="gallery-empty">Your posts and business content will appear here.</div>';
+  // Do not reset profile statistics or gallery content here.
+  // The posts module owns those elements and reloads them from Supabase.
+  // This function may run whenever the Profile page becomes active.
 }
 
 function watchProfilePage() {
