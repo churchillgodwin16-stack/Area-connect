@@ -1017,6 +1017,18 @@
     }
   }
 
+  // script.js still contains a demonstration profile renderer. When the owner
+  // returns to Profile, restore the Supabase gallery after that legacy renderer runs.
+  document.addEventListener("click", event => {
+    if (event.target.closest('.nav-item[data-page="profile"]')) {
+      setTimeout(() => {
+        if ($("profilePage")?.classList.contains("active") && state.user) {
+          renderProfileGallery();
+        }
+      }, 0);
+    }
+  }, true);
+
   // Run after the existing app's script.js has installed its own handlers.
   document.addEventListener("click", event => {
     const createButton = event.target.closest(
