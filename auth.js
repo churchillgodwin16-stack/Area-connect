@@ -447,6 +447,35 @@ $("ac-back").addEventListener("click", () => {
   $("ac-status").textContent = "";
 });
 
+// SIGN OUT
+// This clears the saved login session, not the user's account or profile.
+const signOutButton = document.getElementById("ac-sign-out");
+
+if (signOutButton) {
+  signOutButton.addEventListener("click", async () => {
+    signOutButton.disabled = true;
+
+    try {
+      const { error } = await supabase.auth.signOut();
+
+      if (error) {
+        throw error;
+      }
+
+      $("profileMenu")?.classList.add("hidden");
+
+    } catch (error) {
+      alert(
+        error?.message ||
+        "We could not sign you out. Please try again."
+      );
+
+    } finally {
+      signOutButton.disabled = false;
+    }
+  });
+}
+
 $("ac-form").addEventListener("submit", async event => {
   event.preventDefault();
 

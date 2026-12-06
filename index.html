@@ -1,15 +1,15 @@
 
 <!DOCTYPE html>
 <html lang="en">
-<head> 
+<head>
   <script>
-  document.documentElement.classList.add("ac-auth-pending");
-</script>
-<style>
-  html.ac-auth-pending .app-shell {
-    visibility: hidden !important;
-  }
-</style>
+    document.documentElement.classList.add("ac-auth-pending");
+  </script>
+  <style>
+    html.ac-auth-pending .app-shell {
+      visibility: hidden !important;
+    }
+  </style>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#071321">
@@ -42,7 +42,6 @@
 
       <!-- HOME PAGE -->
       <section class="page active" id="homePage">
-
         <div class="welcome-line">
           <div>
             <p class="eyebrow">DISCOVER BUSINESSES AROUND YOU</p>
@@ -182,7 +181,6 @@
 
       <!-- PROFILE -->
       <section class="page" id="profilePage">
-
         <div class="profile-page-head">
           <div>
             <span class="section-kicker">YOUR BUSINESS SPACE</span>
@@ -200,7 +198,6 @@
 
         <!-- PROFILE PICTURE AND STATISTICS -->
         <div class="profile-summary">
-
           <div class="profile-avatar-wrap">
             <button
               type="button"
@@ -261,7 +258,6 @@
 
         <!-- PROFILE GALLERY -->
         <div class="profile-gallery">
-
           <aside class="gallery-rail">
             <div class="rail-heading">
               Your posts
@@ -274,7 +270,6 @@
           <section class="gallery-stage" id="galleryViewer">
             <div class="gallery-empty">Select a post to preview it</div>
           </section>
-
         </div>
       </section>
 
@@ -311,12 +306,10 @@
           ＋ Create a new area
         </button>
       </section>
-
     </main>
 
     <!-- BOTTOM NAVIGATION -->
     <nav class="bottom-nav" aria-label="Main navigation">
-
       <button class="nav-item selected" data-page="home">
         <span>⌂</span>
         <small>Home</small>
@@ -334,13 +327,11 @@
         </span>
         <small>Profile</small>
       </button>
-
     </nav>
   </div>
 
   <!-- PROFILE MANAGEMENT MENU -->
   <div class="floating-menu hidden" id="profileMenu">
-
     <button data-profile-action="content">
       ▣ <span>My content</span>
     </button>
@@ -381,6 +372,14 @@
       ? <span>Help &amp; support</span>
     </button>
 
+    <!-- NEW SIGN-OUT BUTTON -->
+    <button
+      id="ac-sign-out"
+      type="button"
+      aria-label="Sign out of Area Connect"
+    >
+      ⇥ <span>Sign out</span>
+    </button>
   </div>
 
   <!-- MODAL -->
@@ -400,10 +399,9 @@
 
   <!-- AREA CONNECT AUTHENTICATION -->
   <script
-  type="module"
-  src="./auth.js"
-  onerror="alert('Area Connect could not load auth.js. Check the module or internet connection.')"
-></script> 
-
+    type="module"
+    src="./auth.js"
+    onerror="alert('Area Connect could not load auth.js. Check the module or internet connection.')"
+  ></script>
 </body>
 </html>
