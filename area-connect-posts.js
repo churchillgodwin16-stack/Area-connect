@@ -1268,7 +1268,7 @@
   // The legacy app renderer may redraw demo content when Profile opens.
   // Reapply the signed-in user's database gallery after that renderer finishes.
   window.areaConnectRenderOwnGallery = () => {
-    if (!state.user || !state.rows.length && !state.loading) return;
+    if (!state.user) return;
     if (typeof window.activeProfileOwner !== "undefined" &&
         typeof window.myBusiness !== "undefined" &&
         window.activeProfileOwner !== window.myBusiness) return;
