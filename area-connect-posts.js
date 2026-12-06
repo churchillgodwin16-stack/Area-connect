@@ -117,7 +117,7 @@
       area: row.area || "",
       image: storageUrl(row.media_path),
       thumbnail: storageUrl(row.thumbnail_path),
-      video: row.media_type === "video",
+      video: row.media_type === "video" || /\\.(mp4|mov|m4v|webm|ogv)$/i.test(row.media_path || ""),
       createdAt: row.created_at || new Date().toISOString(),
       likes: Number(row.likes || 0)
     };
@@ -665,15 +665,27 @@
     let objectUrl = "";
     let thumbnailBlob = null;
 
+    const isVideoFile = file => {
+      const type = String(file?.type || "").toLowerCase();
+      const name = String(file?.name || "").toLowerCase();
+      return type.startsWith("video/") || /\\.(mp4|mov|m4v|webm|ogv)$/i.test(name);
+    };
+
+    const isImageFile = file => {
+      const type = String(file?.type || "").toLowerCase();
+      const name = String(file?.name || "").toLowerCase();
+      return type.startsWith("image/") || /\\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(name);
+    };
+
     input.addEventListener("change", async () => {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
       objectUrl = "";
       thumbnailBlob = null;
+      mediaBox.innerHTML = "";
 
       const file = input.files?.[0];
       if (!file) {
         preview.hidden = true;
-        mediaBox.innerHTML = "";
         poster.hidden = true;
         return;
       }
@@ -683,8 +695,8 @@
       poster.hidden = true;
       $("acPreviewFileName").textContent = file.name;
 
-      // Show the chosen file immediately. Do not wait for thumbnail capture.
-      if (file.type.startsWith("video/")) {
+      // Render the selected media immediately, before metadata or thumbnail work.
+      if (isVideoFile(file)) {
         mediaBox.innerHTML = `
           <video
             id="acNewPostVideo"
@@ -693,18 +705,18 @@
             muted
             playsinline
             webkit-playsinline
-            preload="metadata"
+            preload="auto"
           ></video>
         `;
-
         const video = $("acNewPostVideo");
+        video.load();
         thumbnailBlob = await makeVideoThumbnail(file, video, poster);
-      } else if (file.type.startsWith("image/")) {
+      } else if (isImageFile(file)) {
         mediaBox.innerHTML = `
           <img src="${objectUrl}" alt="Selected image preview">
         `;
       } else {
-        mediaBox.innerHTML = "<p>This file type is not supported.</p>";
+        mediaBox.innerHTML = "<p>This file type is not supported. Choose an image or video.</p>";
       }
     });
 
@@ -731,11 +743,19 @@
         return;
       }
 
-      const isVideo = file.type.startsWith("video/");
+      const isVideo = isVideoFile(file);
+      if (!isVideo && !isImageFile(file)) {
+        status.textContent = "Choose a supported picture or video file.";
+        return;
+      }
       if (isVideo) {
         const selectedVideo = $("acNewPostVideo");
-        if (!selectedVideo || !Number.isFinite(selectedVideo.duration)) {
-          status.textContent = "Please wait for the video preview to finish loading.";
+        if (!selectedVideo) {
+          status.textContent = "The video preview could not be opened. Please choose the video again.";
+          return;
+        }
+        if (!Number.isFinite(selectedVideo.duration)) {
+          status.textContent = "The video is still loading. Wait for its preview, then publish again.";
           return;
         }
         if (selectedVideo.duration > 60) {
@@ -1244,6 +1264,16 @@
     state.profile = window.areaConnectCurrentProfile || {};
     loadPosts();
   });
+
+  // The legacy app renderer may redraw demo content when Profile opens.
+  // Reapply the signed-in user's database gallery after that renderer finishes.
+  window.areaConnectRenderOwnGallery = () => {
+    if (!state.user || !state.rows.length && !state.loading) return;
+    if (typeof window.activeProfileOwner !== "undefined" &&
+        typeof window.myBusiness !== "undefined" &&
+        window.activeProfileOwner !== window.myBusiness) return;
+    renderProfileGallery();
+  };
 
   window.areaConnectRefreshPosts = loadPosts;
   window.areaConnectRecordPostInterest = id => {
