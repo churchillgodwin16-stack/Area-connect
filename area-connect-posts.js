@@ -117,7 +117,7 @@
       area: row.area || "",
       image: storageUrl(row.media_path),
       thumbnail: storageUrl(row.thumbnail_path),
-      video: row.media_type === "video" || /\\.(mp4|mov|m4v|webm|ogv)$/i.test(row.media_path || ""),
+      video: row.media_type === "video" || /\.(mp4|mov|m4v|webm|ogv)$/i.test(row.media_path || ""),
       createdAt: row.created_at || new Date().toISOString(),
       likes: Number(row.likes || 0)
     };
@@ -668,13 +668,13 @@
     const isVideoFile = file => {
       const type = String(file?.type || "").toLowerCase();
       const name = String(file?.name || "").toLowerCase();
-      return type.startsWith("video/") || /\\.(mp4|mov|m4v|webm|ogv)$/i.test(name);
+      return type.startsWith("video/") || /\.(mp4|mov|m4v|webm|ogv)$/i.test(name);
     };
 
     const isImageFile = file => {
       const type = String(file?.type || "").toLowerCase();
       const name = String(file?.name || "").toLowerCase();
-      return type.startsWith("image/") || /\\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(name);
+      return type.startsWith("image/") || /\.(jpg|jpeg|png|gif|webp|heic|heif)$/i.test(name);
     };
 
     input.addEventListener("change", async () => {
@@ -1269,9 +1269,6 @@
   // Reapply the signed-in user's database gallery after that renderer finishes.
   window.areaConnectRenderOwnGallery = () => {
     if (!state.user) return;
-    if (typeof window.activeProfileOwner !== "undefined" &&
-        typeof window.myBusiness !== "undefined" &&
-        window.activeProfileOwner !== window.myBusiness) return;
     renderProfileGallery();
   };
 
