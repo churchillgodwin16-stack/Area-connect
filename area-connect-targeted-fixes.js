@@ -91,7 +91,7 @@ the legacy demo renderer finishes.
         restoreOwnDatabaseGallery();
         applyVisitorPrivacy();
       });
-    }).observe(profilePage, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
+    }).observe(profilePage, { attributes: true, attributeFilter: ["class"] });
   }
 
   applyVisitorPrivacy();
