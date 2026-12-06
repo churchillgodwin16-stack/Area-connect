@@ -1,140 +1,1229 @@
-/* AREA CONNECT — DATABASE POSTS + SMART FEED ROTATION
-   Complete replacement for area-connect-posts.js
+
+/*
+  AREA CONNECT — POSTS, PREVIEWS AND AREA SEARCH
+  Complete replacement for area-connect-posts.js
+
+  Keeps the existing script.js countdown and billboard rotation untouched.
 */
 (() => {
-"use strict";
-const BUCKET="area-connect-posts", ROTATE_MS=8500, VIDEO_MS=5500;
-const S={rows:[],user:null,profile:null,timers:{},last:{explore:[],local:[]},interests:{}};
-const $=id=>document.getElementById(id);
-const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const norm=v=>String(v||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
-function areaParts(p={}){return [p.area_name,p.town_city||p.towns,p.district_lga||p.district,p.state_region||p.state,p.country].filter(Boolean).map(norm);}
-function localMatch(area){
- const a=norm(area), selected=norm(document.getElementById("myAreaName")?.textContent||"");
- if(selected) return !!a&&(a.includes(selected)||selected.includes(a));
- const parts=areaParts(S.profile).filter(x=>x.length>2);
- const specific=parts.slice(0,Math.max(1,parts.length-1));
- return !!a&&specific.some(x=>a.includes(x)||x.includes(a));
-}
-function url(path){return path?window.areaConnectSupabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl:"";}
-function post(r){return {id:String(r.id),userId:r.user_id,title:r.title||"Business update",description:r.description||"",owner:r.business_name||"Area Connect business",area:r.area||"",image:url(r.media_path),thumbnail:url(r.thumbnail_path),video:r.media_type==="video",createdAt:r.created_at||new Date().toISOString(),likes:Number(r.likes||0)};}
-function age(p){return Math.max(0,(Date.now()-new Date(p.createdAt).getTime())/3600000)||9999;}
-function loadInterest(){try{S.interests=JSON.parse(localStorage.getItem("acPostInterests")||"{}")||{};}catch{S.interests={};}}
-function noteInterest(p){const k=norm(p.owner+" "+p.title).slice(0,100);S.interests[k]=Math.min(12,(S.interests[k]||0)+1);try{localStorage.setItem("acPostInterests",JSON.stringify(S.interests));}catch{}}
-function score(p,mode){
- const text=norm(p.title+" "+p.description+" "+p.owner), profile=S.profile||{};
- const freshness=Math.max(0,20-Math.log2(age(p)+1)*3.2);
- const profileWords=norm((profile.profession||"")+" "+(profile.business_description||"")+" "+(profile.categories||[]).join(" ")).split(" ").filter(w=>w.length>3);
- const match=profileWords.filter(w=>text.includes(w)).length*2.2;
- const interest=Object.entries(S.interests).reduce((n,[k,v])=>n+(k&&text.includes(k)?v*1.7:0),0);
- const nearby=localMatch(p.area);
- const location=mode==="local"?(nearby?35:-30):(nearby?7:0);
- const engagement=Math.min(8,Math.log2(Math.max(0,p.likes)+1)*2);
- return freshness+match+interest+location+engagement-(p.userId===S.user?.id?1.5:0);
-}
-function ranked(mode){
- let list=S.rows.map(post).filter(p=>p.image);
- if(mode==="local")list=list.filter(p=>localMatch(p.area));
- list.sort((a,b)=>score(b,mode)-score(a,mode));
- const used=new Set(),recent=new Set(S.last[mode].slice(-5)),out=[];
- while(list.length){let best=0,bs=-1e9;list.forEach((p,i)=>{let n=score(p,mode)-(used.has(p.owner)?18:0)-(recent.has(p.id)?12:0);if(n>bs){bs=n;best=i;}});const p=list.splice(best,1)[0];out.push(p);used.add(p.owner);}
- S.last[mode]=out.map(p=>p.id).slice(-12);return out;
-}
-function card(p,mode){
- const local=mode==="local",cls=local?"local-post":"post-card",content=local?"local-post-content":"post-card-content",loc=local?"local-post-location":"post-location";
- const media=p.video?`<video src="${esc(p.image)}" ${p.thumbnail?`poster="${esc(p.thumbnail)}"`:""} muted playsinline preload="metadata" data-ac-feed-video></video>`:`<img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy">`;
- return `<article class="${cls}" data-ac-db-post="${esc(p.id)}" data-ac-feed-card="${mode}">${media}<div class="media-shade"></div><div class="${content}"><span class="${loc}">${esc(p.area)}</span><h3>${esc(p.title)}</h3><p>${esc(p.owner)}</p></div></article>`;
-}
-function stop(mode){if(S.timers[mode])clearInterval(S.timers[mode]);delete S.timers[mode];}
-function dots(v,id){const d=$(id);if(!v||!d)return;const cards=[...v.querySelectorAll("[data-ac-feed-card]")];if(!cards.length){d.innerHTML="";return;}const n=cards.reduce((b,c,i)=>Math.abs(c.offsetLeft-v.scrollLeft)<b.dist?{i,dist:Math.abs(c.offsetLeft-v.scrollLeft)}:b,{i:0,dist:Infinity}).i;d.innerHTML=Array.from({length:Math.min(12,cards.length)},(_,i)=>`<span class="carousel-dot ${i===Math.min(n,11)?"active":""}"></span>`).join("");}
-function preview(v){
- if(!v||document.hidden)return;
- document.querySelectorAll("video[data-ac-feed-video]").forEach(x=>{if(x!==v){x.pause();try{x.currentTime=0;}catch{}}});
- v.muted=true;v.playsInline=true;const p=v.play();if(p?.catch)p.catch(()=>{});
- setTimeout(()=>{if(v.isConnected){v.pause();try{v.currentTime=0;}catch{}}},VIDEO_MS);
-}
-function rotate(mode){
- stop(mode);const track=$(mode==="local"?"localTrack":"exploreTrack"),view=track?.parentElement;if(!track||!view)return;
- let manual=false,resume;
- const pause=()=>{manual=true;clearTimeout(resume);resume=setTimeout(()=>manual=false,4500);};
- view.addEventListener("touchstart",pause,{passive:true});view.addEventListener("pointerdown",pause,{passive:true});view.addEventListener("wheel",pause,{passive:true});
- view.addEventListener("scroll",()=>dots(view,mode==="local"?"localDots":"exploreDots"),{passive:true});
- const firstVideo=track.querySelector("video[data-ac-feed-video]");
- if(firstVideo)setTimeout(()=>preview(firstVideo),650);
- S.timers[mode]=setInterval(()=>{
-  if(document.hidden||manual)return;const cards=[...track.querySelectorAll("[data-ac-feed-card]")];if(cards.length<2)return;
-  const cur=cards.reduce((b,c,i)=>Math.abs(c.offsetLeft-view.scrollLeft)<b.dist?{i,dist:Math.abs(c.offsetLeft-view.scrollLeft)}:b,{i:0,dist:Infinity}).i;
-  const next=(cur+1)%cards.length;view.scrollTo({left:next?cards[next].offsetLeft:0,behavior:"smooth"});
-  setTimeout(()=>{const v=cards[next]?.querySelector("video[data-ac-feed-video]");if(v)preview(v);dots(view,mode==="local"?"localDots":"exploreDots");},450);
- },ROTATE_MS);
-}
-function render(mode){
- const track=$(mode==="local"?"localTrack":"exploreTrack");if(!track)return;
- const posts=ranked(mode);
- track.innerHTML=posts.length?posts.map(p=>card(p,mode)).join(""):`<div class="ac-feed-empty">${mode==="local"?"No posts from your selected area yet. Explore other areas while local businesses add updates.":"There are no published posts to explore yet. New business posts will appear here."}</div>`;
- track.parentElement?.scrollTo({left:0,behavior:"instant"});dots(track.parentElement,mode==="local"?"localDots":"exploreDots");rotate(mode);
-}
-function renderFeeds(){render("explore");render("local");}
-async function thumbnail(file){
- if(!file?.type.startsWith("video/"))return null;
- const src=URL.createObjectURL(file);
- try{
-  const v=document.createElement("video");v.muted=true;v.playsInline=true;v.preload="auto";v.src=src;
-  await new Promise((ok,no)=>{const t=setTimeout(()=>no(Error("Video thumbnail timed out")),12000);v.addEventListener("loadeddata",()=>{clearTimeout(t);ok();},{once:true});v.addEventListener("error",()=>{clearTimeout(t);no(Error("Video cannot be read on this device"));},{once:true});});
-  if(v.duration>0)await new Promise(ok=>{v.addEventListener("seeked",ok,{once:true});try{v.currentTime=Math.min(1,v.duration*.12);}catch{ok();}setTimeout(ok,2200);});
-  const c=document.createElement("canvas");c.width=Math.min(720,v.videoWidth||720);c.height=Math.max(1,Math.round(c.width*(v.videoHeight||405)/(v.videoWidth||720)));const ctx=c.getContext("2d");if(!ctx)return null;ctx.drawImage(v,0,0,c.width,c.height);return await new Promise(ok=>c.toBlob(ok,"image/jpeg",.82));
- }finally{URL.revokeObjectURL(src);}
-}
-function viewer(p){return `<div class="media-frame">${p.video?`<video src="${esc(p.image)}" ${p.thumbnail?`poster="${esc(p.thumbnail)}"`:""} controls playsinline preload="metadata"></video>`:`<img src="${esc(p.image)}" alt="${esc(p.title)}">`}</div><div class="stage-caption"><strong>${esc(p.title)}</strong><small>${esc(p.area)} · ${esc(p.description)}</small></div>`;}
-function ownPosts(){return S.rows.filter(r=>r.user_id===S.user?.id).map(post);}
-function renderProfile(){
- const posts=ownPosts(),rail=$("galleryThumbnails"),stage=$("galleryViewer");
- ["profilePostCount","galleryCount"].forEach(id=>{if($(id))$(id).textContent=posts.length;});
- if(rail)rail.innerHTML=posts.length?posts.map((p,i)=>`<div class="gallery-thumbnail ${i===0?"active":""}" data-ac-profile-post="${i}">${p.video?`<video src="${esc(p.image)}" ${p.thumbnail?`poster="${esc(p.thumbnail)}"`:""} muted playsinline preload="metadata"></video><span class="ac-video-label">▶</span>`:`<img src="${esc(p.image)}" alt="${esc(p.title)}">`}<span>${esc(p.title)}</span></div>`).join(""):"<p>No posts available yet. Create your first post.</p>";
- if(stage)stage.innerHTML=posts.length?viewer(posts[0]):'<div class="gallery-empty">Your published posts will appear here.</div>';
-}
-function composer(){
- const body=$("modalBody"),overlay=$("modalOverlay");if(!body||!overlay)return;
- body.innerHTML=`<h2>Create a post</h2><p>Share a product, service, project picture or business video.</p><label>Post title</label><input id="acNewPostTitle" placeholder="What are you sharing?"><label>Description</label><textarea id="acNewPostDescription" placeholder="Tell visitors about this post..."></textarea><label>Choose a picture or video</label><input id="acNewPostFile" type="file" accept="image/*,video/*"><div id="acNewPostPreview" class="ac-preview" hidden></div><button class="primary-button" id="acPublishPost">Publish post</button><p id="acPublishStatus" role="status"></p>`;
- overlay.classList.remove("hidden");const input=$("acNewPostFile"),pv=$("acNewPostPreview");let obj="";
- input.addEventListener("change",()=>{if(obj)URL.revokeObjectURL(obj);const f=input.files?.[0];if(!f){pv.hidden=true;pv.innerHTML="";return;}obj=URL.createObjectURL(f);pv.hidden=false;pv.innerHTML=f.type.startsWith("video/")?`<video src="${obj}" controls playsinline preload="metadata" style="width:100%;max-height:240px;object-fit:contain"></video><p>Check that your video plays before publishing.</p>`:`<img src="${obj}" alt="Selected post preview" style="width:100%;max-height:240px;object-fit:contain">`;});
- $("acPublishPost").onclick=async()=>{
-  const b=$("acPublishPost"),status=$("acPublishStatus"),title=$("acNewPostTitle").value.trim(),desc=$("acNewPostDescription").value.trim(),file=input.files?.[0];
-  if(!title){status.textContent="Please enter a post title.";return;}if(!file){status.textContent="Please choose a picture or video.";return;}if(!S.user){status.textContent="Please sign in again before publishing.";return;}
-  b.disabled=true;status.textContent="Preparing your post…";const sb=window.areaConnectSupabase,profile=window.areaConnectCurrentProfile||{},path=`${S.user.id}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g,"_")}`,isVideo=file.type.startsWith("video/");let thumbPath=null;
-  try{
-   let blob=null;if(isVideo){try{blob=await thumbnail(file);}catch(e){console.warn("Thumbnail capture unavailable:",e);}}
-   status.textContent="Uploading your post…";let up=await sb.storage.from(BUCKET).upload(path,file,{contentType:file.type,upsert:false});if(up.error)throw up.error;
-   if(blob){thumbPath=`${S.user.id}/thumbnails/${Date.now()}.jpg`;const t=await sb.storage.from(BUCKET).upload(thumbPath,blob,{contentType:"image/jpeg",upsert:false});if(t.error){console.warn(t.error);thumbPath=null;}}
-   const area=[profile.area_name,profile.town_city||profile.towns,profile.district_lga||profile.district,profile.state_region||profile.state,profile.country].filter(Boolean).join(", ");
-   const name=profile.business_name||profile.full_name||profile.username||S.user.email||"Area Connect business";
-   status.textContent="Publishing your post…";const ins=await sb.from("posts").insert({user_id:S.user.id,business_name:name,title,description:desc,area,media_path:path,thumbnail_path:thumbPath,media_type:isVideo?"video":"image"}).select().single();if(ins.error)throw ins.error;
-   S.rows.unshift(ins.data);renderProfile();renderFeeds();overlay.classList.add("hidden");if(window.toast)window.toast("Your post has been published successfully.");else alert("Your post has been published successfully.");
-  }catch(e){console.error("Post publishing failed:",e);status.textContent="Publishing failed: "+(e.message||"Please try again.");b.disabled=false;}
- };
-}
-function openPost(id){
- const row=S.rows.find(r=>String(r.id)===String(id));if(!row)return;const p=post(row),body=$("modalBody"),overlay=$("modalOverlay");if(!body||!overlay)return;
- body.innerHTML=`<span class="section-kicker">${esc(p.area)}</span><h2>${esc(p.title)}</h2>${viewer(p)}<p>${esc(p.description)}</p><p><b>${esc(p.owner)}</b></p>`;overlay.classList.remove("hidden");noteInterest(p);
-}
-async function load(){
- const sb=window.areaConnectSupabase;if(!sb)return;const ses=await sb.auth.getSession();if(ses.error)throw ses.error;const user=ses.data.session?.user;if(!user)return;
- S.user=user;S.profile=window.areaConnectCurrentProfile||{};const res=await sb.from("posts").select("*").order("created_at",{ascending:false}).limit(300);if(res.error)throw res.error;S.rows=res.data||[];renderProfile();renderFeeds();
-}
-document.addEventListener("click",e=>{
- const create=e.target.closest("#createPostButton,[data-profile-action='post']");if(create){e.preventDefault();e.stopImmediatePropagation();composer();return;}
- const thumb=e.target.closest("[data-ac-profile-post]");if(thumb){const p=ownPosts()[Number(thumb.dataset.acProfilePost)];if(p&&$("galleryViewer")){thumb.parentElement.querySelectorAll(".gallery-thumbnail").forEach(x=>x.classList.remove("active"));thumb.classList.add("active");$("galleryViewer").innerHTML=viewer(p);}return;}
- const c=e.target.closest("[data-ac-db-post]");if(c){e.preventDefault();e.stopImmediatePropagation();openPost(c.dataset.acDbPost);}
-},true);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)document.querySelectorAll("video[data-ac-feed-video]").forEach(v=>v.pause());});
-window.addEventListener("areaConnectProfileReady",()=>load().catch(e=>{console.error("Post loading failed:",e);if(window.toast)window.toast("Could not load posts. Please refresh.");}));
-loadInterest();window.areaConnectRefreshPosts=load;window.areaConnectRecordPostInterest=id=>{const r=S.rows.find(x=>String(x.id)===String(id));if(r)noteInterest(post(r));};
-(async()=>{for(let i=0;i<40;i++){if(window.areaConnectCurrentUser&&window.areaConnectCurrentProfile){try{await load();}catch(e){console.error("Initial posts load failed:",e);}return;}await new Promise(r=>setTimeout(r,400));}})();
-const styles=document.createElement("style");styles.textContent=`
-.ac-feed-empty{width:min(86vw,570px);min-height:150px;display:flex;align-items:center;padding:22px;color:#c6d5e1;background:#102a42;border:1px solid #a0d6ff38;border-radius:16px;font-size:13px;line-height:1.55}
-#exploreTrack video,#localTrack video{width:100%;height:100%;display:block;object-fit:cover}
-.ac-preview{margin:12px 0;padding:8px;background:#102a42;border-radius:12px}
-.ac-video-label{position:absolute;right:7px;top:7px;z-index:2;display:grid;place-items:center;width:25px;height:25px;border-radius:50%;color:white;background:#071a2bd9;font-size:12px;pointer-events:none}
-#galleryThumbnails .gallery-thumbnail{position:relative}`;
-document.head.appendChild(styles);
+  "use strict";
+
+  const BUCKET = "area-connect-posts";
+  const ROTATE_MS = 8500;
+  const VIDEO_PREVIEW_MS = 4500;
+  const $ = id => document.getElementById(id);
+
+  const state = {
+    rows: [],
+    user: null,
+    profile: null,
+    selectedArea: "",
+    timers: {},
+    observers: {},
+    previewTimers: new WeakMap(),
+    interests: {},
+    loading: false
+  };
+
+  const esc = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+
+  const normalize = value => String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  function profileLocation(profile = state.profile || {}) {
+    return [
+      profile.area_name,
+      profile.town_city || profile.towns,
+      profile.district_lga || profile.district,
+      profile.state_region || profile.state,
+      profile.country
+    ].filter(Boolean).join(", ");
+  }
+
+  function getSelectedArea() {
+    return state.selectedArea ||
+      $("myAreaName")?.textContent?.trim() ||
+      profileLocation() ||
+      "";
+  }
+
+  function saveSelectedArea(value) {
+    state.selectedArea = String(value || "").trim();
+
+    try {
+      localStorage.setItem("acSelectedBrowsingArea", state.selectedArea);
+    } catch {}
+
+    if ($("currentArea")) $("currentArea").textContent = state.selectedArea;
+    if ($("myAreaName")) $("myAreaName").textContent = state.selectedArea;
+  }
+
+  function postAreaMatches(postArea, selectedArea) {
+    const post = normalize(postArea);
+    const selected = normalize(selectedArea);
+
+    if (!post || !selected) return false;
+    if (post === selected || post.includes(selected) || selected.includes(post)) {
+      return true;
+    }
+
+    // Match a selected neighborhood, town, district, state or country
+    // against the full registered address stored with the post.
+    const postParts = post.split(" ").filter(word => word.length > 2);
+    const selectedParts = selected.split(" ").filter(word => word.length > 2);
+
+    if (!postParts.length || !selectedParts.length) return false;
+
+    const selectedIsSpecific = selectedParts.length === 1;
+    if (selectedIsSpecific) {
+      return postParts.includes(selectedParts[0]);
+    }
+
+    const matchingWords = selectedParts.filter(word => postParts.includes(word));
+    return matchingWords.length >= Math.min(2, selectedParts.length);
+  }
+
+  function localMatch(post) {
+    return postAreaMatches(post.area, getSelectedArea());
+  }
+
+  function storageUrl(path) {
+    if (!path || !window.areaConnectSupabase) return "";
+    const result = window.areaConnectSupabase.storage
+      .from(BUCKET)
+      .getPublicUrl(path);
+    return result?.data?.publicUrl || "";
+  }
+
+  function mapPost(row) {
+    return {
+      id: String(row.id),
+      userId: row.user_id,
+      title: row.title || "Business update",
+      description: row.description || "",
+      owner: row.business_name || "Area Connect business",
+      area: row.area || "",
+      image: storageUrl(row.media_path),
+      thumbnail: storageUrl(row.thumbnail_path),
+      video: row.media_type === "video",
+      createdAt: row.created_at || new Date().toISOString(),
+      likes: Number(row.likes || 0)
+    };
+  }
+
+  function postAge(post) {
+    const time = new Date(post.createdAt).getTime();
+    if (!Number.isFinite(time)) return 9999;
+    return Math.max(0, (Date.now() - time) / 3600000);
+  }
+
+  function loadInterests() {
+    try {
+      state.interests = JSON.parse(
+        localStorage.getItem("acPostInterests") || "{}"
+      ) || {};
+    } catch {
+      state.interests = {};
+    }
+  }
+
+  function recordInterest(post) {
+    const key = normalize(post.owner + " " + post.title).slice(0, 100);
+    state.interests[key] = Math.min(12, (state.interests[key] || 0) + 1);
+
+    try {
+      localStorage.setItem(
+        "acPostInterests",
+        JSON.stringify(state.interests)
+      );
+    } catch {}
+  }
+
+  function score(post, mode) {
+    const text = normalize(post.title + " " + post.description + " " + post.owner);
+    const profile = state.profile || {};
+    const age = postAge(post);
+    const freshness = Math.max(0, 20 - Math.log2(age + 1) * 3.2);
+
+    const categories = Array.isArray(profile.categories)
+      ? profile.categories.join(" ")
+      : "";
+
+    const profileWords = normalize(
+      (profile.profession || "") + " " +
+      (profile.business_description || "") + " " +
+      categories
+    ).split(" ").filter(word => word.length > 3);
+
+    const relevance = profileWords.filter(word => text.includes(word)).length * 2;
+    const interest = Object.entries(state.interests).reduce(
+      (total, [key, value]) => total + (key && text.includes(key) ? value * 1.5 : 0),
+      0
+    );
+
+    const nearby = localMatch(post);
+    const locationScore = mode === "local"
+      ? (nearby ? 35 : -30)
+      : (nearby ? 7 : 0);
+
+    const engagement = Math.min(
+      8,
+      Math.log2(Math.max(0, post.likes) + 1) * 2
+    );
+
+    return freshness + relevance + interest + locationScore +
+      engagement - (post.userId === state.user?.id ? 1.5 : 0);
+  }
+
+  function rankedPosts(mode) {
+    let posts = state.rows.map(mapPost).filter(post => post.image);
+
+    if (mode === "local") {
+      posts = posts.filter(localMatch);
+    }
+
+    posts.sort((a, b) => score(b, mode) - score(a, mode));
+
+    const usedOwners = new Set();
+    const recent = new Set((state.last?.[mode] || []).slice(-5));
+    const result = [];
+
+    while (posts.length) {
+      let bestIndex = 0;
+      let bestScore = -Infinity;
+
+      posts.forEach((post, index) => {
+        let value = score(post, mode);
+        if (usedOwners.has(post.owner)) value -= 18;
+        if (recent.has(post.id)) value -= 12;
+
+        if (value > bestScore) {
+          bestScore = value;
+          bestIndex = index;
+        }
+      });
+
+      const chosen = posts.splice(bestIndex, 1)[0];
+      result.push(chosen);
+      usedOwners.add(chosen.owner);
+    }
+
+    state.last = state.last || {};
+    state.last[mode] = result.map(post => post.id).slice(-12);
+    return result;
+  }
+
+  function cardMarkup(post, mode) {
+    const local = mode === "local";
+    const cardClass = local ? "local-post" : "post-card";
+    const contentClass = local ? "local-post-content" : "post-card-content";
+    const locationClass = local ? "local-post-location" : "post-location";
+
+    const media = post.video
+      ? `
+        <video
+          src="${esc(post.image)}"
+          ${post.thumbnail ? `poster="${esc(post.thumbnail)}"` : ""}
+          muted
+          playsinline
+          webkit-playsinline
+          preload="metadata"
+          data-ac-feed-video
+        ></video>
+        <span class="ac-video-label">▶ Video</span>
+      `
+      : `<img src="${esc(post.image)}" alt="${esc(post.title)}" loading="lazy">`;
+
+    return `
+      <article
+        class="${cardClass}"
+        data-ac-db-post="${esc(post.id)}"
+        data-ac-feed-card="${mode}"
+        role="button"
+        tabindex="0"
+      >
+        ${media}
+        <div class="media-shade"></div>
+        <div class="${contentClass}">
+          <span class="${locationClass}">${esc(post.area)}</span>
+          <h3>${esc(post.title)}</h3>
+          <p>${esc(post.owner)}</p>
+        </div>
+      </article>
+    `;
+  }
+
+  function stopRotation(mode) {
+    if (state.timers[mode]) {
+      clearInterval(state.timers[mode]);
+      delete state.timers[mode];
+    }
+  }
+
+  function pauseVideo(video) {
+    if (!video) return;
+    const timer = state.previewTimers.get(video);
+    if (timer) clearTimeout(timer);
+    state.previewTimers.delete(video);
+
+    try {
+      video.pause();
+      video.currentTime = 0;
+    } catch {}
+  }
+
+  function stopOtherFeedVideos(currentVideo) {
+    document.querySelectorAll("[data-ac-feed-video]").forEach(video => {
+      if (video !== currentVideo) pauseVideo(video);
+    });
+  }
+
+  function playShortPreview(video) {
+    if (!video || !video.isConnected || document.hidden) return;
+
+    stopOtherFeedVideos(video);
+
+    video.muted = true;
+    video.defaultMuted = true;
+    video.playsInline = true;
+    video.setAttribute("muted", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("webkit-playsinline", "");
+
+    try {
+      video.currentTime = 0;
+    } catch {}
+
+    const playResult = video.play();
+
+    if (playResult && typeof playResult.then === "function") {
+      playResult.then(() => {
+        const oldTimer = state.previewTimers.get(video);
+        if (oldTimer) clearTimeout(oldTimer);
+
+        const timer = setTimeout(() => {
+          pauseVideo(video);
+        }, VIDEO_PREVIEW_MS);
+
+        state.previewTimers.set(video, timer);
+      }).catch(error => {
+        // iOS may block autoplay until the visitor interacts with the page.
+        console.debug("Muted preview could not autoplay:", error);
+      });
+    }
+  }
+
+  function observeFeedVideos() {
+    ["explore", "local"].forEach(mode => {
+      const track = $(mode === "local" ? "localTrack" : "exploreTrack");
+      if (!track) return;
+
+      if (state.observers[mode]) {
+        state.observers[mode].disconnect();
+      }
+
+      if (!("IntersectionObserver" in window)) {
+        const videos = [...track.querySelectorAll("[data-ac-feed-video]")];
+        if (videos[0]) playShortPreview(videos[0]);
+        return;
+      }
+
+      state.observers[mode] = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          const video = entry.target;
+
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+            playShortPreview(video);
+          } else {
+            pauseVideo(video);
+          }
+        });
+      }, {
+        threshold: [0, 0.5, 0.75]
+      });
+
+      track.querySelectorAll("[data-ac-feed-video]").forEach(video => {
+        state.observers[mode].observe(video);
+      });
+    });
+  }
+
+  function updateDots(view, id) {
+    const dots = $(id);
+    if (!view || !dots) return;
+
+    const cards = [...view.querySelectorAll("[data-ac-feed-card]")];
+    if (!cards.length) {
+      dots.innerHTML = "";
+      return;
+    }
+
+    let activeIndex = 0;
+    let smallestDistance = Infinity;
+
+    cards.forEach((card, index) => {
+      const distance = Math.abs(card.offsetLeft - view.scrollLeft);
+      if (distance < smallestDistance) {
+        smallestDistance = distance;
+        activeIndex = index;
+      }
+    });
+
+    const visibleCount = Math.min(12, cards.length);
+    dots.innerHTML = Array.from({ length: visibleCount }, (_, index) => `
+      <span class="carousel-dot ${index === Math.min(activeIndex, 11) ? "active" : ""}"></span>
+    `).join("");
+  }
+
+  function startRotation(mode) {
+    stopRotation(mode);
+
+    const track = $(mode === "local" ? "localTrack" : "exploreTrack");
+    const view = track?.parentElement;
+    if (!track || !view) return;
+
+    let userIsScrolling = false;
+    let resumeTimer = null;
+
+    const pauseForUser = () => {
+      userIsScrolling = true;
+      clearTimeout(resumeTimer);
+      resumeTimer = setTimeout(() => {
+        userIsScrolling = false;
+      }, 5000);
+    };
+
+    view.addEventListener("touchstart", pauseForUser, { passive: true });
+    view.addEventListener("pointerdown", pauseForUser, { passive: true });
+    view.addEventListener("wheel", pauseForUser, { passive: true });
+
+    view.addEventListener("scroll", () => {
+      updateDots(view, mode === "local" ? "localDots" : "exploreDots");
+    }, { passive: true });
+
+    const firstVideo = track.querySelector("[data-ac-feed-video]");
+    if (firstVideo) {
+      setTimeout(() => {
+        if (firstVideo.isConnected) playShortPreview(firstVideo);
+      }, 500);
+    }
+
+    state.timers[mode] = setInterval(() => {
+      if (document.hidden || userIsScrolling) return;
+
+      const cards = [...track.querySelectorAll("[data-ac-feed-card]")];
+      if (cards.length < 2) return;
+
+      let current = 0;
+      let distance = Infinity;
+
+      cards.forEach((card, index) => {
+        const nextDistance = Math.abs(card.offsetLeft - view.scrollLeft);
+        if (nextDistance < distance) {
+          distance = nextDistance;
+          current = index;
+        }
+      });
+
+      const next = (current + 1) % cards.length;
+
+      view.scrollTo({
+        left: cards[next].offsetLeft,
+        behavior: "smooth"
+      });
+
+      setTimeout(() => {
+        const video = cards[next]?.querySelector("[data-ac-feed-video]");
+        if (video) playShortPreview(video);
+        updateDots(view, mode === "local" ? "localDots" : "exploreDots");
+      }, 550);
+    }, ROTATE_MS);
+  }
+
+  function renderFeed(mode) {
+    const track = $(mode === "local" ? "localTrack" : "exploreTrack");
+    if (!track) return;
+
+    const posts = rankedPosts(mode);
+
+    if (posts.length) {
+      track.innerHTML = posts.map(post => cardMarkup(post, mode)).join("");
+    } else {
+      track.innerHTML = `
+        <div class="ac-feed-empty">
+          ${
+            mode === "local"
+              ? `No posts have been published in <strong>${esc(getSelectedArea())}</strong> yet. Search another area or explore posts from everywhere.`
+              : "There are no published business posts to explore yet."
+          }
+        </div>
+      `;
+    }
+
+    const view = track.parentElement;
+    if (view) view.scrollTo({ left: 0, behavior: "auto" });
+
+    updateDots(view, mode === "local" ? "localDots" : "exploreDots");
+    startRotation(mode);
+    observeFeedVideos();
+  }
+
+  function renderFeeds() {
+    renderFeed("explore");
+    renderFeed("local");
+  }
+
+  function ownPosts() {
+    return state.rows
+      .filter(row => row.user_id === state.user?.id)
+      .map(mapPost);
+  }
+
+  function postViewer(post) {
+    return `
+      <div class="media-frame">
+        ${
+          post.video
+            ? `
+              <video
+                src="${esc(post.image)}"
+                ${post.thumbnail ? `poster="${esc(post.thumbnail)}"` : ""}
+                controls
+                playsinline
+                webkit-playsinline
+                preload="metadata"
+              ></video>
+            `
+            : `<img src="${esc(post.image)}" alt="${esc(post.title)}">`
+        }
+      </div>
+      <div class="stage-caption">
+        <strong>${esc(post.title)}</strong>
+        <small>${esc(post.area)} · ${esc(post.description)}</small>
+      </div>
+    `;
+  }
+
+  function renderProfileGallery() {
+    const posts = ownPosts();
+    const rail = $("galleryThumbnails");
+    const stage = $("galleryViewer");
+
+    ["profilePostCount", "galleryCount"].forEach(id => {
+      if ($(id)) $(id).textContent = String(posts.length);
+    });
+
+    if (rail) {
+      rail.innerHTML = posts.length
+        ? posts.map((post, index) => `
+            <div
+              class="gallery-thumbnail ${index === 0 ? "active" : ""}"
+              data-ac-profile-post="${index}"
+              role="button"
+              tabindex="0"
+            >
+              ${
+                post.video
+                  ? `
+                    <video
+                      src="${esc(post.image)}"
+                      ${post.thumbnail ? `poster="${esc(post.thumbnail)}"` : ""}
+                      muted
+                      playsinline
+                      preload="metadata"
+                    ></video>
+                    <span class="ac-video-label">▶</span>
+                  `
+                  : `<img src="${esc(post.image)}" alt="${esc(post.title)}">`
+              }
+              <span>${esc(post.title)}</span>
+            </div>
+          `).join("")
+        : "<p>No posts available yet. Create your first post.</p>";
+    }
+
+    if (stage) {
+      stage.innerHTML = posts.length
+        ? postViewer(posts[0])
+        : '<div class="gallery-empty">Your published posts will appear here.</div>';
+    }
+  }
+
+  function showSelectedProfilePost(index, thumbnailElement) {
+    const posts = ownPosts();
+    const post = posts[index];
+    if (!post || !$("galleryViewer")) return;
+
+    document.querySelectorAll("#galleryThumbnails .gallery-thumbnail")
+      .forEach(element => element.classList.remove("active"));
+
+    thumbnailElement?.classList.add("active");
+    $("galleryViewer").innerHTML = postViewer(post);
+  }
+
+  function makeVideoThumbnail(file, videoElement, imageElement) {
+    return new Promise(resolve => {
+      let finished = false;
+
+      const done = blob => {
+        if (finished) return;
+        finished = true;
+        resolve(blob || null);
+      };
+
+      const capture = () => {
+        try {
+          const width = videoElement.videoWidth || 640;
+          const height = videoElement.videoHeight || 360;
+          const canvas = document.createElement("canvas");
+
+          canvas.width = Math.min(720, width);
+          canvas.height = Math.max(
+            1,
+            Math.round(canvas.width * height / width)
+          );
+
+          const context = canvas.getContext("2d");
+          if (!context) return done(null);
+
+          context.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(blob => {
+            if (blob && imageElement) {
+              imageElement.src = URL.createObjectURL(blob);
+              imageElement.hidden = false;
+            }
+            done(blob);
+          }, "image/jpeg", 0.82);
+        } catch {
+          done(null);
+        }
+      };
+
+      if (videoElement.readyState >= 2) {
+        capture();
+      } else {
+        videoElement.addEventListener("loadeddata", capture, { once: true });
+        videoElement.addEventListener("error", () => done(null), { once: true });
+        setTimeout(() => done(null), 9000);
+      }
+    });
+  }
+
+  function openComposer() {
+    const body = $("modalBody");
+    const overlay = $("modalOverlay");
+    if (!body || !overlay) return;
+
+    body.innerHTML = `
+      <h2>Create a post</h2>
+      <p>Share a product, service, project picture or business video.</p>
+
+      <label for="acNewPostTitle">Post title</label>
+      <input id="acNewPostTitle" placeholder="What are you sharing?">
+
+      <label for="acNewPostDescription">Description</label>
+      <textarea id="acNewPostDescription" placeholder="Tell visitors about this post..."></textarea>
+
+      <label for="acNewPostFile">Choose a picture or video</label>
+      <input
+        id="acNewPostFile"
+        type="file"
+        accept="image/*,video/*"
+      >
+
+      <div id="acNewPostPreview" class="ac-preview" hidden>
+        <p class="ac-preview-heading">Preview before publishing</p>
+        <img id="acNewPostPoster" alt="Selected video thumbnail" hidden>
+        <div id="acNewPostMedia"></div>
+        <p id="acPreviewFileName"></p>
+      </div>
+
+      <button class="primary-button" id="acPublishPost" type="button">
+        Publish post
+      </button>
+      <p id="acPublishStatus" role="status"></p>
+    `;
+
+    overlay.classList.remove("hidden");
+
+    const input = $("acNewPostFile");
+    const preview = $("acNewPostPreview");
+    const mediaBox = $("acNewPostMedia");
+    const poster = $("acNewPostPoster");
+    let objectUrl = "";
+    let thumbnailBlob = null;
+
+    input.addEventListener("change", async () => {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = "";
+      thumbnailBlob = null;
+
+      const file = input.files?.[0];
+      if (!file) {
+        preview.hidden = true;
+        mediaBox.innerHTML = "";
+        poster.hidden = true;
+        return;
+      }
+
+      objectUrl = URL.createObjectURL(file);
+      preview.hidden = false;
+      poster.hidden = true;
+      $("acPreviewFileName").textContent = file.name;
+
+      // Show the chosen file immediately. Do not wait for thumbnail capture.
+      if (file.type.startsWith("video/")) {
+        mediaBox.innerHTML = `
+          <video
+            id="acNewPostVideo"
+            src="${objectUrl}"
+            controls
+            muted
+            playsinline
+            webkit-playsinline
+            preload="metadata"
+          ></video>
+        `;
+
+        const video = $("acNewPostVideo");
+        thumbnailBlob = await makeVideoThumbnail(file, video, poster);
+      } else if (file.type.startsWith("image/")) {
+        mediaBox.innerHTML = `
+          <img src="${objectUrl}" alt="Selected image preview">
+        `;
+      } else {
+        mediaBox.innerHTML = "<p>This file type is not supported.</p>";
+      }
+    });
+
+    $("acPublishPost").addEventListener("click", async () => {
+      const button = $("acPublishPost");
+      const status = $("acPublishStatus");
+      const title = $("acNewPostTitle").value.trim();
+      const description = $("acNewPostDescription").value.trim();
+      const file = input.files?.[0];
+      const supabase = window.areaConnectSupabase;
+
+      if (!title) {
+        status.textContent = "Please enter a post title.";
+        return;
+      }
+
+      if (!file) {
+        status.textContent = "Please choose a picture or video.";
+        return;
+      }
+
+      if (!state.user || !supabase) {
+        status.textContent = "Please sign in again before publishing.";
+        return;
+      }
+
+      const profile = window.areaConnectCurrentProfile || state.profile || {};
+      const registeredArea = profileLocation(profile);
+
+      if (!registeredArea) {
+        status.textContent =
+          "Please add your business location to your profile before publishing.";
+        return;
+      }
+
+      button.disabled = true;
+      status.textContent = "Preparing your post…";
+
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+      const path = `${state.user.id}/${Date.now()}-${safeName}`;
+      const isVideo = file.type.startsWith("video/");
+      let thumbnailPath = null;
+
+      try {
+        status.textContent = "Uploading your media…";
+
+        const upload = await supabase.storage
+          .from(BUCKET)
+          .upload(path, file, {
+            contentType: file.type,
+            upsert: false
+          });
+
+        if (upload.error) throw upload.error;
+
+        if (isVideo && thumbnailBlob) {
+          const thumbPath =
+            `${state.user.id}/thumbnails/${Date.now()}.jpg`;
+
+          const thumbUpload = await supabase.storage
+            .from(BUCKET)
+            .upload(thumbPath, thumbnailBlob, {
+              contentType: "image/jpeg",
+              upsert: false
+            });
+
+          if (!thumbUpload.error) {
+            thumbnailPath = thumbPath;
+          } else {
+            console.warn("Video thumbnail upload failed:", thumbUpload.error);
+          }
+        }
+
+        const businessName =
+          profile.business_name ||
+          profile.full_name ||
+          profile.username ||
+          state.user.email ||
+          "Area Connect business";
+
+        status.textContent = "Publishing your post…";
+
+        const inserted = await supabase
+          .from("posts")
+          .insert({
+            user_id: state.user.id,
+            business_name: businessName,
+            title,
+            description,
+            area: registeredArea,
+            media_path: path,
+            thumbnail_path: thumbnailPath,
+            media_type: isVideo ? "video" : "image"
+          })
+          .select()
+          .single();
+
+        if (inserted.error) throw inserted.error;
+
+        state.rows.unshift(inserted.data);
+        state.profile = profile;
+
+        renderProfileGallery();
+        renderFeeds();
+
+        if (objectUrl) {
+          URL.revokeObjectURL(objectUrl);
+          objectUrl = "";
+        }
+
+        overlay.classList.add("hidden");
+
+        if (typeof window.toast === "function") {
+          window.toast("Your post has been published successfully.");
+        } else {
+          alert("Your post has been published successfully.");
+        }
+      } catch (error) {
+        console.error("Post publishing failed:", error);
+        status.textContent =
+          "Publishing failed: " + (error.message || "Please try again.");
+        button.disabled = false;
+      }
+    });
+  }
+
+  function openPost(postId) {
+    const row = state.rows.find(item => String(item.id) === String(postId));
+    if (!row) return;
+
+    const post = mapPost(row);
+    const body = $("modalBody");
+    const overlay = $("modalOverlay");
+    if (!body || !overlay) return;
+
+    body.innerHTML = `
+      <span class="section-kicker">${esc(post.area)}</span>
+      <h2>${esc(post.title)}</h2>
+      ${postViewer(post)}
+      <p>${esc(post.description)}</p>
+      <p><strong>${esc(post.owner)}</strong></p>
+    `;
+
+    overlay.classList.remove("hidden");
+    recordInterest(post);
+  }
+
+  function renderAreaSearchResults(query) {
+    const list = $("areaChoices");
+    if (!list) return;
+
+    const presets = [
+      "Gwarinpa, Abuja",
+      "Wuse 2, Abuja",
+      "Kubwa, Abuja",
+      "Jabi, Abuja",
+      "Maitama, Abuja",
+      "Utako, Abuja",
+      "Lugbe, Abuja"
+    ];
+
+    const search = normalize(query);
+    const matches = presets.filter(area =>
+      !search || normalize(area).includes(search)
+    );
+
+    const exactExists = matches.some(area => normalize(area) === search);
+
+    let html = matches.map(area => `
+      <article
+        class="result-item"
+        data-ac-area-choice="${esc(area)}"
+        role="button"
+        tabindex="0"
+      >
+        <div class="result-details">
+          <strong>${esc(area)}</strong>
+          <p>Select this browsing area</p>
+        </div>
+      </article>
+    `).join("");
+
+    // Any typed location can be selected, even when it is not in the demo list.
+    if (query.trim() && !exactExists) {
+      html += `
+        <article
+          class="result-item ac-custom-area-result"
+          data-ac-area-choice="${esc(query.trim())}"
+          role="button"
+          tabindex="0"
+        >
+          <div class="result-details">
+            <strong>Search posts in “${esc(query.trim())}”</strong>
+            <p>Use this area for your My Area feed</p>
+          </div>
+        </article>
+      `;
+    }
+
+    list.innerHTML = html || `
+      <p class="ac-no-area-results">
+        No preset area found. You can still search for “${esc(query)}”.
+      </p>
+    `;
+  }
+
+  function addAreaSearchButton() {
+    const input = $("areaSearch");
+    if (!input || $("acSearchAreaButton")) return;
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.id = "acSearchAreaButton";
+    button.className = "primary-button";
+    button.textContent = "Search this area";
+
+    input.insertAdjacentElement("afterend", button);
+
+    button.addEventListener("click", () => {
+      const value = input.value.trim();
+      if (!value) {
+        input.focus();
+        return;
+      }
+
+      saveSelectedArea(value);
+      renderFeed("local");
+
+      if (typeof window.toast === "function") {
+        window.toast("My Area is now showing posts for " + value);
+      }
+
+      document.querySelectorAll(".page").forEach(page => {
+        page.classList.remove("active");
+      });
+
+      $("homePage")?.classList.add("active");
+
+      document.querySelectorAll(".nav-item").forEach(item => {
+        item.classList.remove("selected");
+      });
+
+      document.querySelector('.nav-item[data-page="home"]')
+        ?.classList.add("selected");
+
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  }
+
+  function refreshAreaPage() {
+    addAreaSearchButton();
+    const input = $("areaSearch");
+    if (input) renderAreaSearchResults(input.value);
+  }
+
+  async function loadPosts() {
+    if (state.loading) return;
+    const supabase = window.areaConnectSupabase;
+    if (!supabase) return;
+
+    state.loading = true;
+
+    try {
+      const sessionResult = await supabase.auth.getSession();
+      if (sessionResult.error) throw sessionResult.error;
+
+      const user = sessionResult.data.session?.user;
+      if (!user) {
+        state.user = null;
+        state.rows = [];
+        return;
+      }
+
+      state.user = user;
+      state.profile = window.areaConnectCurrentProfile || {};
+
+      let savedArea = "";
+      try {
+        savedArea = localStorage.getItem("acSelectedBrowsingArea") || "";
+      } catch {}
+
+      if (!state.selectedArea) {
+        state.selectedArea =
+          savedArea ||
+          profileLocation(state.profile) ||
+          $("myAreaName")?.textContent?.trim() ||
+          "Gwarinpa, Abuja";
+      }
+
+      saveSelectedArea(state.selectedArea);
+
+      const result = await supabase
+        .from("posts")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(300);
+
+      if (result.error) throw result.error;
+
+      state.rows = result.data || [];
+
+      renderProfileGallery();
+      renderFeeds();
+      refreshAreaPage();
+    } catch (error) {
+      console.error("Area Connect posts could not load:", error);
+      if (typeof window.toast === "function") {
+        window.toast("Posts could not load. Please refresh.");
+      }
+    } finally {
+      state.loading = false;
+    }
+  }
+
+  // Run after the existing app's script.js has installed its own handlers.
+  document.addEventListener("click", event => {
+    const createButton = event.target.closest(
+      "#createPostButton, [data-profile-action='post']"
+    );
+
+    if (createButton) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      openComposer();
+      return;
+    }
+
+    const areaChoice = event.target.closest("[data-ac-area-choice]");
+    if (areaChoice) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+
+      const area = areaChoice.dataset.acAreaChoice;
+      saveSelectedArea(area);
+      renderFeed("local");
+
+      document.querySelectorAll(".page").forEach(page => {
+        page.classList.remove("active");
+      });
+
+      $("homePage")?.classList.add("active");
+
+      document.querySelectorAll(".nav-item").forEach(item => {
+        item.classList.remove("selected");
+      });
+
+      document.querySelector('.nav-item[data-page="home"]')
+        ?.classList.add("selected");
+
+      window.scrollTo({ top: 0, behavior: "smooth" });
+
+      if (typeof window.toast === "function") {
+        window.toast("Browsing area changed to " + area);
+      }
+      return;
+    }
+
+    const profilePost = event.target.closest("[data-ac-profile-post]");
+    if (profilePost) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      showSelectedProfilePost(
+        Number(profilePost.dataset.acProfilePost),
+        profilePost
+      );
+      return;
+    }
+
+    const databasePost = event.target.closest("[data-ac-db-post]");
+    if (databasePost) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      openPost(databasePost.dataset.acDbPost);
+    }
+  }, true);
+
+  document.addEventListener("input", event => {
+    if (event.target?.id === "areaSearch") {
+      renderAreaSearchResults(event.target.value);
+    }
+  });
+
+  document.addEventListener("click", event => {
+    if (event.target.closest("#areaSelector, #areaDropdownButton")) {
+      setTimeout(refreshAreaPage, 50);
+    }
+  }, true);
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      document.querySelectorAll("[data-ac-feed-video]").forEach(pauseVideo);
+    } else {
+      observeFeedVideos();
+    }
+  });
+
+  window.addEventListener("areaConnectProfileReady", () => {
+    state.profile = window.areaConnectCurrentProfile || {};
+    loadPosts();
+  });
+
+  window.areaConnectRefreshPosts = loadPosts;
+  window.areaConnectRecordPostInterest = id => {
+    const row = state.rows.find(item => String(item.id) === String(id));
+    if (row) recordInterest(mapPost(row));
+  };
+
+  window.areaConnectRenderMyArea = area => {
+    if (area) saveSelectedArea(area);
+    renderFeed("local");
+  };
+
+  loadInterests();
+
+  // Add styles required by the preview and search controls.
+  const style = document.createElement("style");
+  style.textContent = `
+    .ac-feed-empty {
+      width: min(86vw, 570px);
+      min-height: 150px;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 22px;
+      color: #c6d5e1;
+      background: #102a42;
+      border: 1px solid #a0d6ff38;
+      border-radius: 16px;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    #exploreTrack video,
+    #localTrack video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #071321;
+    }
+
+    .ac-video-label {
+      position: absolute;
+      right: 7px;
+      top: 7px;
+      z-index: 3;
+      padding: 5px 8px;
+      border-radius: 20px;
+      color: #fff;
+      background: #071a2bd9;
+      font-size: 11px;
+      pointer-events: none;
+    }
+
+    .ac-preview {
+      margin: 14px 0;
+      padding: 10px;
+      overflow: hidden;
+      background: #102a42;
+      border: 1px solid #ffffff20;
+      border-radius: 12px;
+    }
+
+    .ac-preview-heading {
+      margin: 0 0 9px;
+      font-weight: 700;
+    }
+
+    #acNewPostPreview video,
+    #acNewPostPreview img {
+      display: block;
+      width: 100%;
+      max-height: 280px;
+      object-fit: contain;
+      background: #050d16;
+      border-radius: 8px;
+    }
+
+    #acNewPostPoster {
+      margin-bottom: 8px;
+    }
+
+    #acSearchAreaButton {
+      display: block;
+      width: 100%;
+      margin: 10px 0 14px;
+    }
+
+    .ac-custom-area-result {
+      border: 1px solid #58b7ff66;
+    }
+
+    .ac-no-area-results {
+      padding: 12px;
+      color: #c6d5e1;
+    }
+
+    #galleryThumbnails .gallery-thumbnail {
+      position: relative;
+    }
+  `;
+
+  document.head.appendChild(style);
+
+  // Wait for auth.js to publish the signed-in user and profile.
+  (async () => {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      if (
+        window.areaConnectSupabase &&
+        window.areaConnectCurrentUser &&
+        window.areaConnectCurrentProfile
+      ) {
+        await loadPosts();
+        return;
+      }
+
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+
+    // Still install the area search if the user is not signed in yet.
+    refreshAreaPage();
+  })();
+
 })();

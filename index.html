@@ -372,7 +372,6 @@
       ? <span>Help &amp; support</span>
     </button>
 
-    <!-- NEW SIGN-OUT BUTTON -->
     <button
       id="ac-sign-out"
       type="button"
@@ -393,18 +392,18 @@
   <!-- NOTIFICATION TOAST -->
   <div class="toast" id="toastMessage"></div>
 
-  <!-- EXISTING APPLICATION SCRIPTS -->
+  <!-- APPLICATION SCRIPTS -->
   <script src="script.js"></script>
-<script src="area-connect-targeted-fixes.js"></script>
+  <script src="area-connect-targeted-fixes.js"></script>
 
-<script type="module" src="./auth.js"></script>
-<script type="module" src="./area-connect-posts.js"></script>
-
-  <!-- AREA CONNECT AUTHENTICATION -->
+  <!-- Load authentication only once -->
   <script
     type="module"
     src="./auth.js"
     onerror="alert('Area Connect could not load auth.js. Check the module or internet connection.')"
   ></script>
+
+  <!-- Database posts load after the authentication module -->
+  <script type="module" src="./area-connect-posts.js"></script>
 </body>
 </html>
