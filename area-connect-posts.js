@@ -1029,26 +1029,26 @@
         return;
       }
 
-      saveSelectedArea(value);
+      const match = (state.areas || []).find(area =>
+        normalize(areaLabel(area)) === normalize(value)
+      );
+
+      if (!match) {
+        openCreateArea(value);
+        return;
+      }
+
+      saveSelectedArea(areaLabel(match));
       renderFeed("local");
 
       if (typeof window.toast === "function") {
-        window.toast("My Area is now showing posts for " + value);
+        window.toast("My Area is now showing posts for " + areaLabel(match));
       }
 
-      document.querySelectorAll(".page").forEach(page => {
-        page.classList.remove("active");
-      });
-
+      document.querySelectorAll(".page").forEach(page => page.classList.remove("active"));
       $("homePage")?.classList.add("active");
-
-      document.querySelectorAll(".nav-item").forEach(item => {
-        item.classList.remove("selected");
-      });
-
-      document.querySelector('.nav-item[data-page="home"]')
-        ?.classList.add("selected");
-
+      document.querySelectorAll(".nav-item").forEach(item => item.classList.remove("selected"));
+      document.querySelector('.nav-item[data-page="home"]')?.classList.add("selected");
       window.scrollTo({ top: 0, behavior: "smooth" });
     });
   }
@@ -1095,16 +1095,26 @@
 
       saveSelectedArea(state.selectedArea);
 
-      const [result, areaResult] = await Promise.all([
-        supabase.from("posts").select("*").order("created_at", { ascending: false }).limit(300),
-        supabase.from("areas").select("*").order("area_name", { ascending: true })
-      ]);
+      const result = await supabase
+        .from("posts")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(300);
 
       if (result.error) throw result.error;
-      if (areaResult.error) throw areaResult.error;
-
       state.rows = result.data || [];
-      state.areas = areaResult.data || [];
+
+      const areaResult = await supabase
+        .from("areas")
+        .select("*")
+        .order("area_name", { ascending: true });
+
+      if (areaResult.error) {
+        console.warn("Area registry is not installed yet. Apply the area registry migration:", areaResult.error);
+        state.areas = [];
+      } else {
+        state.areas = areaResult.data || [];
+      }
 
       renderProfileGallery();
       renderFeeds();
