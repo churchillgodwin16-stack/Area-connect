@@ -351,7 +351,6 @@ function profileRecord(user,d) {
     business_type:d.business_type || null,
     business_description:d.business_description || null,
     profession:d.profession || null,
-    categories:d.categories || [],
     country:d.country || null,
     state:d.state || null,
     region:d.region || null,
@@ -444,7 +443,6 @@ function renderMyProfile() {
   if (profileInitials) profileInitials.textContent = initials || "AC";
   if (bottomInitials) bottomInitials.textContent = initials || "AC";
 
-  // Do not show another business's sample posts or statistics as this user's data.
   ["profilePostCount","profileViewCount","profileEnquiryCount","galleryCount"].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.textContent = "0";
@@ -554,8 +552,6 @@ $("ac-form").addEventListener("submit",async event => {
   }
 });
 
-// Restore an existing session first. Returning users go straight to the app.
-// If there is no session, show sign-in rather than repeating the welcome screen.
 (async function startAuthentication() {
   try {
     const {data,error} = await supabase.auth.getSession();
