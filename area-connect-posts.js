@@ -729,6 +729,19 @@
         return;
       }
 
+      const isVideo = file.type.startsWith("video/");
+      if (isVideo) {
+        const selectedVideo = $("acNewPostVideo");
+        if (!selectedVideo || !Number.isFinite(selectedVideo.duration)) {
+          status.textContent = "Please wait for the video preview to finish loading.";
+          return;
+        }
+        if (selectedVideo.duration > 60) {
+          status.textContent = "Videos must be 60 seconds or shorter.";
+          return;
+        }
+      }
+
       const profile = window.areaConnectCurrentProfile || state.profile || {};
       const registeredArea = profileLocation(profile);
 
@@ -743,7 +756,6 @@
 
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
       const path = `${state.user.id}/${Date.now()}-${safeName}`;
-      const isVideo = file.type.startsWith("video/");
       let thumbnailPath = null;
 
       try {
