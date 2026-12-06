@@ -346,20 +346,20 @@ function profileRecord(user,d) {
   return {
     id:user.id,
     full_name:d.full_name,
-    user_name:d.user_name,
+    username:d.user_name,
     business_name:d.business_name || null,
     business_type:d.business_type || null,
     business_description:d.business_description || null,
-    profession:d.profession || null,
+    profession_categories:d.profession ? [d.profession] : [],
+    categories:d.categories || [],
     country:d.country || null,
-    state:d.state || null,
-    region:d.region || null,
-    district:d.district || null,
-    towns:d.towns || null,
+    state_region:d.state || null,
+    district_lga:d.district || null,
+    town_city:d.towns || null,
     area_name:d.area_name || null,
     normalized_area_name:(d.area_name || "").toLowerCase().trim(),
-    outside_number:d.outside_number || null,
-    profile_complete:true,
+    whatsapp_number:d.whatsapp_number || null,
+    profile_completed:true,
     updated_at:new Date().toISOString()
   };
 }
@@ -374,19 +374,20 @@ function detailsFromMetadata(user) {
   const m = user?.user_metadata || {};
   return {
     full_name:m.full_name || "",
-    user_name:m.user_name || "",
+    user_name:m.user_name || m.username || "",
     business_type:m.business_type || "",
     business_name:m.business_name || "",
     business_description:m.business_description || "",
-    profession:m.profession || "",
+    profession:Array.isArray(m.profession_categories) ? m.profession_categories[0] || "" : (m.profession || ""),
     categories:Array.isArray(m.categories) ? m.categories : [],
     country:m.country || "",
-    state:m.state || "",
-    region:m.region || m.state || "",
-    district:m.district || "",
-    towns:m.towns || "",
+    state:m.state || m.state_region || "",
+    region:m.region || m.state || m.state_region || "",
+    district:m.district || m.district_lga || "",
+    towns:m.towns || m.town_city || "",
     area_name:m.area_name || "",
-    outside_number:m.outside_number || ""
+    outside_number:m.outside_number || m.whatsapp_number || "",
+    whatsapp_number:m.whatsapp_number || ""
   };
 }
 
@@ -411,7 +412,17 @@ async function loadProfile(user) {
     }
   }
 
-  currentProfile = data || detailsFromMetadata(user);
+  currentProfile = data ? {
+    ...data,
+    user_name:data.username || "",
+    profession:Array.isArray(data.profession_categories) ? data.profession_categories[0] || "" : "",
+    state:data.state_region || "",
+    region:data.state_region || "",
+    district:data.district_lga || "",
+    towns:data.town_city || "",
+    outside_number:data.whatsapp_number || "",
+    whatsapp_number:data.whatsapp_number || ""
+  } : detailsFromMetadata(user);
   window.areaConnectCurrentUser = user;
   window.areaConnectCurrentProfile = currentProfile;
   renderMyProfile();
@@ -419,7 +430,7 @@ async function loadProfile(user) {
 }
 
 function profileLocation(p) {
-  return [p.area_name,p.towns,p.district,p.state,p.country]
+  return [p.area_name,p.town_city || p.towns,p.district_lga || p.district,p.state_region || p.state,p.country]
     .filter(Boolean).join(", ") || "Add your location in your profile details";
 }
 
@@ -427,7 +438,7 @@ function renderMyProfile() {
   const p = currentProfile;
   if (!p) return;
 
-  const name = p.business_name || p.full_name || p.user_name || currentUser?.email || "Your Profile";
+  const name = p.business_name || p.full_name || p.username || p.user_name || currentUser?.email || "Your Profile";
   const location = profileLocation(p);
   const nameEl = document.getElementById("profileName");
   const locationEl = document.getElementById("profileLocation");
