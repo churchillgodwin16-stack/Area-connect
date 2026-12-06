@@ -16,6 +16,7 @@
   const state = {
     rows: [],
     areas: [],
+    areasReady: false,
     user: null,
     profile: null,
     selectedArea: "",
@@ -962,6 +963,10 @@
         status.textContent = "Please sign in before creating an area.";
         return;
       }
+      if (!state.areasReady) {
+        status.textContent = "The area registry database setup must be completed before an area can be saved.";
+        return;
+      }
 
       const normalizedName = normalize(
         [name, town, district, stateRegion, country].join(" ")
@@ -1112,8 +1117,10 @@
       if (areaResult.error) {
         console.warn("Area registry is not installed yet. Apply the area registry migration:", areaResult.error);
         state.areas = [];
+        state.areasReady = false;
       } else {
         state.areas = areaResult.data || [];
+        state.areasReady = true;
       }
 
       renderProfileGallery();
@@ -1212,6 +1219,11 @@
   document.addEventListener("click", event => {
     if (event.target.closest("#areaSelector, #areaDropdownButton")) {
       setTimeout(refreshAreaPage, 50);
+    }
+
+    if (event.target.closest("#createAreaButton")) {
+      event.preventDefault();
+      openCreateArea($("areaSearch")?.value || "");
     }
   }, true);
 
