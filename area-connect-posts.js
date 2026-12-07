@@ -1282,7 +1282,9 @@
     if (event.target.closest('.nav-item[data-page="profile"]')) {
       setTimeout(() => {
         if ($("profilePage")?.classList.contains("active") && state.user) {
-          renderProfileGallery();
+          // Refresh from Supabase when returning to the owner's profile so the
+          // gallery never depends only on the in-memory post list.
+          loadPosts();
         }
       }, 0);
     }
