@@ -12,6 +12,7 @@
   const ROTATE_MS = 8500;
   const VIDEO_PREVIEW_MS = 4500;
   const MAX_VIDEO_DURATION_SECONDS = 180;
+  const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
   const RESUMABLE_UPLOAD_THRESHOLD = 6 * 1024 * 1024;
   const $ = id => document.getElementById(id);
 
@@ -70,6 +71,7 @@
 
     if ($("currentArea")) $("currentArea").textContent = state.selectedArea;
     if ($("myAreaName")) $("myAreaName").textContent = state.selectedArea;
+    window.areaConnectSetCurrentArea?.(state.selectedArea);
   }
 
   function postAreaMatches(postArea, selectedArea) {
@@ -77,24 +79,9 @@
     const selected = normalize(selectedArea);
 
     if (!post || !selected) return false;
-    if (post === selected || post.includes(selected) || selected.includes(post)) {
-      return true;
-    }
-
-    // Match a selected neighborhood, town, district, state or country
-    // against the full registered address stored with the post.
-    const postParts = post.split(" ").filter(word => word.length > 2);
-    const selectedParts = selected.split(" ").filter(word => word.length > 2);
-
-    if (!postParts.length || !selectedParts.length) return false;
-
-    const selectedIsSpecific = selectedParts.length === 1;
-    if (selectedIsSpecific) {
-      return postParts.includes(selectedParts[0]);
-    }
-
-    const matchingWords = selectedParts.filter(word => postParts.includes(word));
-    return matchingWords.length >= Math.min(2, selectedParts.length);
+    // Area records are selected by their complete geographical hierarchy.
+    // Never use fuzzy word matching: two communities can share a name.
+    return post === selected;
   }
 
   function localMatch(post) {
@@ -612,7 +599,11 @@
       };
 
       const capture = () => {
-        if (finished || videoElement.readyState < 2) return;
+        if (finished) return;
+        if (videoElement.readyState < 2) {
+          videoElement.addEventListener("loadeddata", capture, { once: true });
+          return;
+        }
         try {
           const width = videoElement.videoWidth;
           const height = videoElement.videoHeight;
@@ -840,6 +831,12 @@
         return;
       }
 
+      if (file.size > MAX_UPLOAD_BYTES) {
+        const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+        status.textContent = `This file is ${sizeMb} MB. Your current Supabase Free plan allows up to 50 MB per file. Compress it below 50 MB before uploading.`;
+        return;
+      }
+
       if (!state.user || !supabase) {
         status.textContent = "Please sign in again before publishing.";
         return;
@@ -867,11 +864,10 @@
       }
 
       const profile = window.areaConnectCurrentProfile || state.profile || {};
-      const registeredArea = profileLocation(profile);
+      const selectedArea = getSelectedArea();
 
-      if (!registeredArea) {
-        status.textContent =
-          "Please add your business location to your profile before publishing.";
+      if (!selectedArea) {
+        status.textContent = "Choose the area you are currently in before publishing.";
         return;
       }
 
@@ -935,7 +931,7 @@
             business_name: businessName,
             title,
             description,
-            area: registeredArea,
+            area: selectedArea,
             media_path: path,
             thumbnail_path: thumbnailPath,
             media_type: isVideo ? "video" : "image"
@@ -1019,12 +1015,19 @@
       return !search || label.includes(search);
     });
 
-    if (!search) {
-      list.innerHTML = '<p class="ac-no-area-results">Search for a registered area by name, town, district, state or country.</p>';
+    if (!matches.length) {
+      list.innerHTML = `
+        <div class="ac-no-area-results">
+          <p>${search ? "This area does not exist yet." : "No registered areas are available yet."}</p>
+          <button class="primary-button" id="acOfferCreateArea" type="button">Create this area</button>
+        </div>
+      `;
+      const createButton = $("acOfferCreateArea");
+      if (createButton) createButton.addEventListener("click", () => openCreateArea(query));
       return;
     }
 
-    const html = matches.map(area => {
+    const html = matches.slice(0, 50).map(area => {
       const label = areaLabel(area);
       return `
         <article
@@ -1300,6 +1303,21 @@
       event.preventDefault();
       event.stopImmediatePropagation();
       openComposer();
+      return;
+    }
+
+    const legacyAreaChoice = event.target.closest("[data-area-choice]");
+    if (legacyAreaChoice) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const label = legacyAreaChoice.dataset.areaChoice || "";
+      const match = (state.areas || []).find(area => normalize(areaLabel(area)) === normalize(label));
+      if (match) {
+        saveSelectedArea(areaLabel(match));
+        renderFeed("local");
+      } else {
+        openCreateArea(label.split(",")[0].trim());
+      }
       return;
     }
 
