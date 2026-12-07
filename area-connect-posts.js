@@ -866,8 +866,17 @@
       const profile = window.areaConnectCurrentProfile || state.profile || {};
       const selectedArea = getSelectedArea();
 
-      if (!selectedArea) {
-        status.textContent = "Choose the area you are currently in before publishing.";
+      if (!state.areasReady) {
+        status.textContent = "The area directory is still loading. Please try again shortly.";
+        return;
+      }
+
+      const selectedAreaRecord = state.areas.find(area =>
+        normalize(areaLabel(area)) === normalize(selectedArea)
+      );
+
+      if (!selectedArea || !selectedAreaRecord) {
+        status.textContent = "Choose a registered area before publishing. Your registration area is only the starting area.";
         return;
       }
 
@@ -1264,6 +1273,22 @@
       } else {
         state.areas = areaResult.data || [];
         state.areasReady = true;
+
+        // Restore only a real registered area. Old demo-area values in localStorage
+        // must not silently become a publishing destination.
+        const selectedMatch = state.areas.find(area =>
+          normalize(areaLabel(area)) === normalize(state.selectedArea)
+        );
+        const registeredProfileArea = state.areas.find(area =>
+          normalize(areaLabel(area)) === normalize(profileLocation(state.profile))
+        );
+        if (selectedMatch) {
+          saveSelectedArea(areaLabel(selectedMatch));
+        } else if (registeredProfileArea) {
+          saveSelectedArea(areaLabel(registeredProfileArea));
+        } else {
+          saveSelectedArea("");
+        }
       }
 
       renderProfileGallery();
