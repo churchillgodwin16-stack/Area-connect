@@ -425,7 +425,12 @@ async function loadProfile(user) {
   } : detailsFromMetadata(user);
   window.areaConnectCurrentUser = user;
   window.areaConnectCurrentProfile = currentProfile;
-renderMyProfile();
+
+  // Keep the original onboarding community in the shared directory, without
+  // making it the user's permanent posting destination.
+  await ensureRegisteredProfileArea(currentProfile, user.id);
+
+  renderMyProfile();
 
 window.dispatchEvent(new CustomEvent("areaConnectProfileReady"));
 
@@ -435,6 +440,43 @@ return currentProfile;
 function profileLocation(p) {
   return [p.area_name,p.town_city || p.towns,p.district_lga || p.district,p.state_region || p.state,p.country]
     .filter(Boolean).join(", ") || "Add your location in your profile details";
+}
+
+// The onboarding location seeds the shared area directory after the user is
+// authenticated. This does not lock future posts to that original location.
+async function ensureRegisteredProfileArea(profile, userId) {
+  const fields = [
+    profile?.area_name,
+    profile?.town_city || profile?.towns,
+    profile?.district_lga || profile?.district,
+    profile?.state_region || profile?.state,
+    profile?.country
+  ].map(value => String(value || "").trim());
+
+  if (fields.some(value => !value)) return;
+
+  const normalizedName = fields.join(" ")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+
+  const { error } = await supabase.from("areas").insert({
+    area_name: fields[0],
+    town_city: fields[1],
+    district_lga: fields[2],
+    state_region: fields[3],
+    country: fields[4],
+    normalized_name: normalizedName,
+    created_by: userId
+  });
+
+  // A matching complete area already exists; that is the expected result
+  // for users who share a community.
+  if (error && error.code !== "23505") {
+    console.warn("Could not add the registered location to the area directory:", error);
+  }
 }
 
 function renderMyProfile() {
