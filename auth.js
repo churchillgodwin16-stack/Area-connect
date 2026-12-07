@@ -423,13 +423,12 @@ async function loadProfile(user) {
     outside_number:data.whatsapp_number || "",
     whatsapp_number:data.whatsapp_number || ""
   } : detailsFromMetadata(user);
-  window.areaConnectCurrentUser = user;
-  window.areaConnectCurrentProfile = currentProfile;
-
   // Keep the original onboarding community in the shared directory, without
   // making it the user's permanent posting destination.
   await ensureRegisteredProfileArea(currentProfile, user.id);
 
+  window.areaConnectCurrentUser = user;
+  window.areaConnectCurrentProfile = currentProfile;
   renderMyProfile();
 
 window.dispatchEvent(new CustomEvent("areaConnectProfileReady"));
