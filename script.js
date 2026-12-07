@@ -1139,31 +1139,20 @@ function handleProfilePicture(file) {
 
 /* AREA SELECTOR */
 
-function renderAreaChoices(q = "") {
-  const areas = [
-    "Gwarinpa, Abuja",
-    "Wuse 2, Abuja",
-    "Kubwa, Abuja",
-    "Jabi, Abuja",
-    "Maitama, Abuja",
-    "Utako, Abuja",
-    "Lugbe, Abuja"
-  ];
-
+function renderAreaChoices() {
   const list = $("#areaChoices");
   if (!list) return;
-
-  list.innerHTML = areas
-    .filter(a => a.toLowerCase().includes(q.toLowerCase()))
-    .map(a => `
-      <article class="result-item" data-area-choice="${esc(a)}">
-        <div class="result-details">
-          <strong>${esc(a)}</strong>
-          <p>Abuja, Nigeria · Demonstration area</p>
-        </div>
-      </article>
-    `).join("");
+  // The signed-in Supabase area registry is the source of truth.
+  // Do not show hard-coded demonstration locations as real areas.
+  list.innerHTML = '<p class="ac-no-area-results">Loading registered areas…</p>';
 }
+
+window.areaConnectSetCurrentArea = function(value) {
+  currentArea = String(value || "").trim();
+  findAddress = currentArea;
+  if ($("#currentArea")) $("#currentArea").textContent = currentArea;
+  if ($("#myAreaName")) $("#myAreaName").textContent = currentArea;
+};
 
 /* INITIALIZATION */
 
@@ -1823,6 +1812,15 @@ function acStartVisibleVideoPreviews() {
 }
 
 /* 9. Repair thumbnails on posts already in memory */
+function acUsesDatabaseOwnGallery() {
+  return Boolean(
+    window.areaConnectSupabase &&
+    window.areaConnectCurrentUser &&
+    !viewingPublicProfile &&
+    activeProfileOwner === myBusiness
+  );
+}
+
 async function acRepairExistingThumbnails() {
   const allPosts = [
     ...profilePosts,
@@ -1839,6 +1837,8 @@ async function acRepairExistingThumbnails() {
     await acEnsurePostThumbnail(post);
   }
 
+  // Keep the legacy demo renderer away from the signed-in user's database gallery.
+  if (acUsesDatabaseOwnGallery()) return;
   renderGalleryThumbnails(getOwnerPosts(activeProfileOwner || myBusiness));
   acStartVisibleVideoPreviews();
 }
@@ -2293,6 +2293,8 @@ async function acRefreshVideoThumbnails() {
     }
   }
 
+  // Do not let asynchronous demo thumbnail repair overwrite Supabase posts.
+  if (acUsesDatabaseOwnGallery()) return;
   renderGalleryThumbnails(getOwnerPosts(activeProfileOwner));
 }
 
@@ -2544,6 +2546,8 @@ document.addEventListener("visibilitychange", () => {
 /* AREA CONNECT — FINAL GALLERY AND VISITOR FIX */
 
 function acFixSmallVideoPreviews() {
+  // The database posts module owns the signed-in user's gallery and timed previews.
+  if (acUsesDatabaseOwnGallery()) return;
   const rail = document.getElementById("galleryThumbnails");
   if (!rail || typeof profilePosts === "undefined") return;
 
