@@ -11,6 +11,8 @@
   const BUCKET = "area-connect-posts";
   const ROTATE_MS = 8500;
   const VIDEO_PREVIEW_MS = 4500;
+  const MAX_VIDEO_DURATION_SECONDS = 180;
+  const RESUMABLE_UPLOAD_THRESHOLD = 6 * 1024 * 1024;
   const $ = id => document.getElementById(id);
 
   const state = {
@@ -285,7 +287,7 @@
   }
 
   function stopOtherFeedVideos(currentVideo) {
-    document.querySelectorAll("[data-ac-feed-video]").forEach(video => {
+    document.querySelectorAll("[data-ac-feed-video], [data-ac-gallery-video]").forEach(video => {
       if (video !== currentVideo) pauseVideo(video);
     });
   }
@@ -358,6 +360,25 @@
         state.observers[mode].observe(video);
       });
     });
+  }
+
+  function observeGalleryVideos() {
+    const rail = $("galleryThumbnails");
+    if (!rail) return;
+    if (state.observers.gallery) state.observers.gallery.disconnect();
+    const videos = [...rail.querySelectorAll("[data-ac-gallery-video]")];
+    if (!videos.length) return;
+    if (!("IntersectionObserver" in window)) {
+      if (videos[0]) playShortPreview(videos[0]);
+      return;
+    }
+    state.observers.gallery = new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.35) playShortPreview(entry.target);
+        else pauseVideo(entry.target);
+      });
+    }, { threshold: [0, 0.35, 0.6] });
+    videos.forEach(video => state.observers.gallery.observe(video));
   }
 
   function updateDots(view, id) {
@@ -542,7 +563,9 @@
                       ${post.thumbnail ? `poster="${esc(post.thumbnail)}"` : ""}
                       muted
                       playsinline
-                      preload="metadata"
+                      webkit-playsinline
+                      preload="auto"
+                      data-ac-gallery-video
                     ></video>
                     <span class="ac-video-label">▶</span>
                   `
@@ -559,6 +582,8 @@
         ? postViewer(posts[0])
         : '<div class="gallery-empty">Your published posts will appear here.</div>';
     }
+
+    observeGalleryVideos();
   }
 
   function showSelectedProfilePost(index, thumbnailElement) {
@@ -573,51 +598,119 @@
     $("galleryViewer").innerHTML = postViewer(post);
   }
 
-  function makeVideoThumbnail(file, videoElement, imageElement) {
+  function makeVideoThumbnail(file, videoElement) {
     return new Promise(resolve => {
       let finished = false;
+      let seekStarted = false;
+      const timeout = setTimeout(() => done(null), 15000);
 
       const done = blob => {
         if (finished) return;
         finished = true;
+        clearTimeout(timeout);
         resolve(blob || null);
       };
 
       const capture = () => {
+        if (finished || videoElement.readyState < 2) return;
         try {
-          const width = videoElement.videoWidth || 640;
-          const height = videoElement.videoHeight || 360;
+          const width = videoElement.videoWidth;
+          const height = videoElement.videoHeight;
+          if (!width || !height) return done(null);
           const canvas = document.createElement("canvas");
-
           canvas.width = Math.min(720, width);
-          canvas.height = Math.max(
-            1,
-            Math.round(canvas.width * height / width)
-          );
-
+          canvas.height = Math.max(1, Math.round(canvas.width * height / width));
           const context = canvas.getContext("2d");
           if (!context) return done(null);
-
           context.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
-          canvas.toBlob(blob => {
-            if (blob && imageElement) {
-              imageElement.src = URL.createObjectURL(blob);
-              imageElement.hidden = false;
-            }
-            done(blob);
-          }, "image/jpeg", 0.82);
-        } catch {
+          canvas.toBlob(blob => done(blob), "image/jpeg", 0.84);
+        } catch (error) {
+          console.warn("Could not generate video thumbnail:", error);
           done(null);
         }
       };
 
-      if (videoElement.readyState >= 2) {
-        capture();
-      } else {
-        videoElement.addEventListener("loadeddata", capture, { once: true });
-        videoElement.addEventListener("error", () => done(null), { once: true });
-        setTimeout(() => done(null), 9000);
-      }
+      const seekToFrame = () => {
+        if (finished || seekStarted || videoElement.readyState < 1) return;
+        seekStarted = true;
+        const duration = Number(videoElement.duration);
+        const frameTime = Number.isFinite(duration) && duration > 0
+          ? Math.min(0.25, duration / 3)
+          : 0;
+        if (Math.abs((videoElement.currentTime || 0) - frameTime) < 0.03 && videoElement.readyState >= 2) {
+          capture();
+          return;
+        }
+        videoElement.addEventListener("seeked", capture, { once: true });
+        try {
+          videoElement.currentTime = frameTime;
+        } catch {
+          if (videoElement.readyState >= 2) capture();
+        }
+      };
+
+      videoElement.addEventListener("loadedmetadata", seekToFrame, { once: true });
+      videoElement.addEventListener("loadeddata", seekToFrame, { once: true });
+      videoElement.addEventListener("error", () => done(null), { once: true });
+      if (videoElement.readyState >= 1) seekToFrame();
+    });
+  }
+
+  async function uploadVideoResumable(supabase, file, path, onProgress) {
+    if (file.size <= RESUMABLE_UPLOAD_THRESHOLD) {
+      return supabase.storage.from(BUCKET).upload(path, file, {
+        contentType: file.type || "video/mp4",
+        cacheControl: "3600",
+        upsert: false
+      });
+    }
+
+    const sessionResult = await supabase.auth.getSession();
+    if (sessionResult.error) throw sessionResult.error;
+    const accessToken = sessionResult.data.session?.access_token;
+    if (!accessToken) throw new Error("Your sign-in session has expired. Please sign in again.");
+
+    let Upload;
+    try {
+      const tusModule = await import("https://cdn.jsdelivr.net/npm/tus-js-client@4/+esm");
+      Upload = tusModule.Upload || tusModule.default?.Upload;
+    } catch (error) {
+      console.warn("Resumable upload library could not load; trying standard upload:", error);
+      return supabase.storage.from(BUCKET).upload(path, file, {
+        contentType: file.type || "video/mp4",
+        cacheControl: "3600",
+        upsert: false
+      });
+    }
+
+    if (typeof Upload !== "function") {
+      throw new Error("The resumable video uploader could not be initialized. Please refresh and try again.");
+    }
+
+    const projectUrl = String(supabase.supabaseUrl || "").replace(/\/+$/, "");
+    const storageHost = projectUrl.replace(".supabase.co", ".storage.supabase.co");
+    const endpoint = storageHost + "/storage/v1/upload/resumable";
+    const extension = String(file.name || "").split(".").pop().toLowerCase();
+    const inferredTypes = { mov: "video/quicktime", m4v: "video/x-m4v", webm: "video/webm", ogv: "video/ogg" };
+    const contentType = file.type || inferredTypes[extension] || "video/mp4";
+
+    return new Promise((resolve, reject) => {
+      const upload = new Upload(file, {
+        endpoint,
+        headers: { authorization: "Bearer " + accessToken, apikey: supabase.supabaseKey },
+        metadata: { bucketName: BUCKET, objectName: path, contentType, cacheControl: "3600" },
+        chunkSize: RESUMABLE_UPLOAD_THRESHOLD,
+        retryDelays: [0, 3000, 5000, 10000, 20000],
+        uploadDataDuringCreation: true,
+        removeFingerprintOnSuccess: true,
+        onError: reject,
+        onProgress(bytesUploaded, bytesTotal) {
+          const percent = bytesTotal ? Math.round(bytesUploaded / bytesTotal * 100) : 0;
+          onProgress?.(percent);
+        },
+        onSuccess() { resolve({ data: { path }, error: null }); }
+      });
+      upload.start();
     });
   }
 
@@ -663,6 +756,7 @@
     const mediaBox = $("acNewPostMedia");
     const poster = $("acNewPostPoster");
     let objectUrl = "";
+    let posterObjectUrl = "";
     let thumbnailBlob = null;
 
     const isVideoFile = file => {
@@ -679,8 +773,11 @@
 
     input.addEventListener("change", async () => {
       if (objectUrl) URL.revokeObjectURL(objectUrl);
+      if (posterObjectUrl) URL.revokeObjectURL(posterObjectUrl);
       objectUrl = "";
+      posterObjectUrl = "";
       thumbnailBlob = null;
+      poster.removeAttribute("src");
       mediaBox.innerHTML = "";
 
       const file = input.files?.[0];
@@ -710,7 +807,12 @@
         `;
         const video = $("acNewPostVideo");
         video.load();
-        thumbnailBlob = await makeVideoThumbnail(file, video, poster);
+        thumbnailBlob = await makeVideoThumbnail(file, video);
+        if (thumbnailBlob) {
+          posterObjectUrl = URL.createObjectURL(thumbnailBlob);
+          poster.src = posterObjectUrl;
+          poster.hidden = false;
+        }
       } else if (isImageFile(file)) {
         mediaBox.innerHTML = `
           <img src="${objectUrl}" alt="Selected image preview">
@@ -758,8 +860,8 @@
           status.textContent = "The video is still loading. Wait for its preview, then publish again.";
           return;
         }
-        if (selectedVideo.duration > 60) {
-          status.textContent = "Videos must be 60 seconds or shorter.";
+        if (selectedVideo.duration > MAX_VIDEO_DURATION_SECONDS) {
+          status.textContent = "Videos can be up to 3 minutes long for now.";
           return;
         }
       }
@@ -783,12 +885,19 @@
       try {
         status.textContent = "Uploading your media…";
 
-        const upload = await supabase.storage
-          .from(BUCKET)
-          .upload(path, file, {
-            contentType: file.type,
+        let upload;
+        if (isVideo) {
+          status.textContent = "Preparing secure video upload…";
+          upload = await uploadVideoResumable(supabase, file, path, percent => {
+            status.textContent = "Uploading your video… " + percent + "%";
+          });
+        } else {
+          upload = await supabase.storage.from(BUCKET).upload(path, file, {
+            contentType: file.type || "image/jpeg",
+            cacheControl: "3600",
             upsert: false
           });
+        }
 
         if (upload.error) throw upload.error;
 
@@ -846,6 +955,10 @@
           URL.revokeObjectURL(objectUrl);
           objectUrl = "";
         }
+        if (posterObjectUrl) {
+          URL.revokeObjectURL(posterObjectUrl);
+          posterObjectUrl = "";
+        }
 
         overlay.classList.add("hidden");
 
@@ -856,8 +969,10 @@
         }
       } catch (error) {
         console.error("Post publishing failed:", error);
-        status.textContent =
-          "Publishing failed: " + (error.message || "Please try again.");
+        const message = String(error?.message || "Please try again.");
+        status.textContent = /size|limit|payload too large|entity too large/i.test(message)
+          ? "Upload blocked by your Supabase Storage file-size limit. The app now allows videos up to 3 minutes, but the project and area-connect-posts bucket must also allow this file size."
+          : "Publishing failed: " + message;
         button.disabled = false;
       }
     });
@@ -1254,7 +1369,7 @@
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
-      document.querySelectorAll("[data-ac-feed-video]").forEach(pauseVideo);
+      document.querySelectorAll("[data-ac-feed-video], [data-ac-gallery-video]").forEach(pauseVideo);
     } else {
       observeFeedVideos();
     }
